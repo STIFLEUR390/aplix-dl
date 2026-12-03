@@ -44,4 +44,5 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - `--extractor-args youtube:lang=fr` + `-S lang:fr` quand une langue est configurée ;
 - sous-titres `--write-subs --sub-langs … --convert-subs srt`, miniature optionnelle ;
 - plusieurs URLs à la fois (une par ligne), chaque téléchargement est un job indépendant, annulable ;
+- playlist : liste des vidéos (`--flat-playlist`), sélection à la carte (tout, rien, cases à cocher) convertie en `--playlist-items 1-3,7` ;
 - repli sur `~/Téléchargements` quand aucun dossier n'est choisi.

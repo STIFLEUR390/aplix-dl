@@ -34,6 +34,7 @@ interface Item {
 const items = ref<Item[]>([])
 const picked = ref<Record<number, boolean>>({})
 const listing = ref(false)
+const looking = ref(false)
 const pickedCount = computed(() => items.value.filter((i) => picked.value[i.index]).length)
 
 // Computed inscriptibles : les réglages restent partagés et typés dans le template.
@@ -98,11 +99,13 @@ async function look() {
   if (!first) return
   items.value = []
   picked.value = {}
+  looking.value = true
   try {
     preview.value = await probe(first)
   } catch {
     preview.value = null
   }
+  looking.value = false
 }
 
 async function loadList() {
@@ -166,7 +169,10 @@ async function add() {
       jobs.value.unshift({
         id,
         url: link,
-        title: list.length === 1 && preview.value?.title ? preview.value.title : link,
+        title:
+          list.length === 1 && preview.value?.title
+            ? `${preview.value.title}${pickedCount.value ? ` (${pickedCount.value} vidéos)` : ''}`
+            : link,
         percent: 0,
         total: null,
         speed: null,
@@ -208,6 +214,10 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           @blur="look"
           @keydown="submitOnCtrlEnter"
         />
+
+        <p v-if="looking" class="flex items-center gap-2 text-xs text-muted">
+          <UIcon name="i-lucide-loader-circle" class="size-3 animate-spin" /> Analyse de l'URL…
+        </p>
 
         <div v-if="preview" class="flex gap-3 rounded-lg border border-default p-3">
           <img v-if="preview.thumbnail" :src="preview.thumbnail" alt="" class="h-16 w-28 shrink-0 rounded object-cover" />

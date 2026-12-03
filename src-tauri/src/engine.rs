@@ -488,10 +488,15 @@ pub fn playlist(url: &str) -> Result<Playlist> {
         .get("entries")
         .and_then(|e| e.as_array())
         .map(|arr| {
+            // `--flat-playlist` n'expose pas toujours `playlist_index` : le rang sert alors d'index.
             arr.iter()
-                .map(|e| PlaylistItem {
+                .enumerate()
+                .map(|(pos, e)| PlaylistItem {
                     id: e.get("id").and_then(|x| x.as_str()).unwrap_or("?").to_string(),
-                    index: e.get("playlist_index").and_then(|x| x.as_u64()),
+                    index: e
+                        .get("playlist_index")
+                        .and_then(|x| x.as_u64())
+                        .or(Some(pos as u64 + 1)),
                     title: e.get("title").and_then(|x| x.as_str()).map(str::to_string),
                     duration: e.get("duration").and_then(|x| x.as_f64()),
                     url: e.get("url").and_then(|x| x.as_str()).map(str::to_string),
