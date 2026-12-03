@@ -6,6 +6,17 @@ Téléchargeur de vidéos pour le bureau : vidéos seules, playlists entières o
 
 Interface Tauri 2 + Vue 3 + Nuxt UI ; le moteur Rust (`src-tauri/src/engine.rs`) délègue l'extraction à `yt-dlp` et le muxage à `ffmpeg`. C'est le même code qui construit les arguments, analyse la progression et gère l'annulation.
 
+## Installation
+
+Paquets prêts à l'emploi dans les [releases](https://github.com/STIFLEUR390/aplix-dl/releases) (deb, rpm, AppImage) :
+
+```bash
+sudo apt install ./Aplix.Downloader_*_amd64.deb   # Debian / Ubuntu
+sudo dnf install ./Aplix.Downloader-*.x86_64.rpm  # Fedora
+```
+
+Une étiquette `v*` poussée déclenche `.github/workflows/release.yml` : build sur `ubuntu-22.04`, puis publication des trois paquets avec `tauri-apps/tauri-action`.
+
 ## Prérequis
 
 | Outil | Rôle | Installation |
