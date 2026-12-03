@@ -11,7 +11,7 @@ interface Job {
   total: string | null
   speed: string | null
   eta: string | null
-  status: 'running' | 'done' | 'error'
+  status: 'running' | 'done' | 'error' | 'cancelled'
   path: string | null
   message: string
 }
@@ -60,9 +60,19 @@ function apply(id: string, event: JobEvent) {
     job.percent = 100
     job.path = event.path
   } else {
+    if (job.status === 'cancelled') return // le SIGTERM de l'annulation n'est pas une erreur
     job.status = 'error'
     job.message = event.message
   }
+}
+
+async function stop(id: string) {
+  const job = jobs.value.find((j) => j.id === id)
+  if (job) {
+    job.status = 'cancelled'
+    job.message = 'annulé'
+  }
+  await cancel(id)
 }
 
 function links(): string[] {
@@ -174,10 +184,12 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           </UFormField>
         </div>
 
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <USwitch v-model="thumb" label="Miniature" />
-          <USwitch v-model="allPlaylist" label="Toute la playlist" />
-          <UInput v-model="subs" size="sm" placeholder="sous-titres : fr" class="w-40" />
+        <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
+          <USwitch v-model="thumb" label="Miniature" class="pb-2" />
+          <USwitch v-model="allPlaylist" label="Toute la playlist" class="pb-2" />
+          <UFormField label="Sous-titres" help="vide = aucun">
+            <UInput v-model="subs" size="sm" placeholder="fr, en" class="w-40" />
+          </UFormField>
         </div>
 
         <div class="flex justify-end">
@@ -185,6 +197,8 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
         </div>
       </div>
     </UCard>
+
+    <section v-if="!jobs.length" class="px-1 text-sm text-muted">Aucun téléchargement en cours.</section>
 
     <section v-if="jobs.length" class="space-y-2">
       <h2 class="px-1 text-sm font-medium text-muted">File d'attente</h2>
@@ -198,11 +212,19 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
                   ? 'i-lucide-check-circle-2'
                   : job.status === 'error'
                     ? 'i-lucide-circle-alert'
-                    : 'i-lucide-loader-circle'
+                    : job.status === 'cancelled'
+                      ? 'i-lucide-ban'
+                      : 'i-lucide-loader-circle'
               "
               :class="[
                 'size-4 shrink-0',
-                job.status === 'done' ? 'text-success' : job.status === 'error' ? 'text-error' : 'animate-spin text-primary'
+                job.status === 'done'
+                  ? 'text-success'
+                  : job.status === 'error'
+                    ? 'text-error'
+                    : job.status === 'cancelled'
+                      ? 'text-muted'
+                      : 'animate-spin text-primary'
               ]"
             />
             <p class="min-w-0 flex-1 truncate text-sm">{{ job.title }}</p>
@@ -213,7 +235,7 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
               size="xs"
               color="neutral"
               variant="ghost"
-              @click="cancel(job.id)"
+              @click="stop(job.id)"
             />
             <UButton
               v-if="job.status === 'done'"
@@ -228,13 +250,14 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           <UProgress
             :model-value="job.percent"
             size="sm"
-            :color="job.status === 'error' ? 'error' : job.status === 'done' ? 'success' : 'primary'"
+            :color="job.status === 'error' ? 'error' : job.status === 'done' ? 'success' : job.status === 'cancelled' ? 'neutral' : 'primary'"
           />
 
           <p v-if="job.status === 'running'" class="text-xs text-muted">
             {{ [job.total, job.speed, job.eta && `reste ${job.eta}`].filter(Boolean).join(' · ') || 'démarrage…' }}
           </p>
           <p v-else-if="job.status === 'error'" class="text-xs text-error">{{ job.message }}</p>
+          <p v-else-if="job.status === 'cancelled'" class="text-xs text-muted">{{ job.message }}</p>
           <p v-else class="truncate text-xs text-muted">{{ job.path }}</p>
         </div>
       </UCard>
