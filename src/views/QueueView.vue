@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { cancel, download, formatDuration, onJob, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
+import { cancel, download, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
 import { settings } from '../lib/settings'
 
 interface Job {
@@ -24,6 +24,17 @@ const preview = ref<Probe | null>(null)
 const jobs = ref<Job[]>([])
 const busy = ref(false)
 const toast = useToast()
+
+// Sélection des vidéos d'une playlist (index 1-based de yt-dlp).
+interface Item {
+  index: number
+  title: string
+  duration: number | null
+}
+const items = ref<Item[]>([])
+const picked = ref<Record<number, boolean>>({})
+const listing = ref(false)
+const pickedCount = computed(() => items.value.filter((i) => picked.value[i.index]).length)
 
 // Computed inscriptibles : les réglages restent partagés et typés dans le template.
 const quality = computed({ get: () => settings.quality, set: (v) => (settings.quality = String(v)) })
@@ -85,11 +96,49 @@ function links(): string[] {
 async function look() {
   const first = links()[0]
   if (!first) return
+  items.value = []
+  picked.value = {}
   try {
     preview.value = await probe(first)
   } catch {
     preview.value = null
   }
+}
+
+async function loadList() {
+  const first = links()[0]
+  if (!first) return
+  listing.value = true
+  try {
+    const pl = await playlist(first)
+    items.value = pl.entries
+      .filter((e) => e.index !== null)
+      .map((e) => ({ index: e.index as number, title: e.title ?? `vidéo ${e.index}`, duration: e.duration }))
+    picked.value = Object.fromEntries(items.value.map((i) => [i.index, true]))
+  } catch (e) {
+    toast.add({ title: 'Playlist illisible', description: String(e), color: 'error' })
+  }
+  listing.value = false
+}
+
+function pickAll(value: boolean) {
+  picked.value = Object.fromEntries(items.value.map((i) => [i.index, value]))
+}
+
+// « 1-3,7 » : les plages consécutives sont compactées.
+function selection(): string {
+  const idx = items.value
+    .filter((i) => picked.value[i.index])
+    .map((i) => i.index)
+    .sort((a, b) => a - b)
+  const out: string[] = []
+  for (let i = 0; i < idx.length; i++) {
+    let j = i
+    while (j + 1 < idx.length && idx[j + 1] === idx[j] + 1) j++
+    out.push(j > i ? `${idx[i]}-${idx[j]}` : String(idx[i]))
+    i = j
+  }
+  return out.join(',')
 }
 
 async function add() {
@@ -109,6 +158,7 @@ async function add() {
       out_dir: settings.outDir || null,
       name: '%(title)s.%(ext)s',
       no_playlist: !allPlaylist.value,
+      playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null,
       cookies: settings.cookies || null
     }
     try {
@@ -132,6 +182,8 @@ async function add() {
   busy.value = false
   urls.value = ''
   preview.value = null
+  items.value = []
+  picked.value = {}
 }
 
 function submitOnCtrlEnter(e: KeyboardEvent) {
@@ -168,6 +220,33 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           </div>
         </div>
 
+        <div v-if="preview?.is_playlist" class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton size="xs" variant="soft" icon="i-lucide-list-video" :loading="listing" @click="loadList">
+              Choisir les vidéos
+            </UButton>
+            <template v-if="items.length">
+              <UButton size="xs" variant="ghost" @click="pickAll(true)">Tout</UButton>
+              <UButton size="xs" variant="ghost" @click="pickAll(false)">Rien</UButton>
+              <span class="text-xs text-muted">{{ pickedCount }} / {{ items.length }} sélectionnées</span>
+            </template>
+          </div>
+
+          <div v-if="items.length" class="max-h-56 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <div
+              v-for="it in items"
+              :key="it.index"
+              class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-elevated/40"
+              @click="picked[it.index] = !picked[it.index]"
+            >
+              <UCheckbox :model-value="picked[it.index]" class="pointer-events-none" />
+              <span class="w-6 shrink-0 text-xs tabular-nums text-muted">{{ it.index }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ it.title }}</span>
+              <span class="shrink-0 text-xs text-muted">{{ it.duration ? formatDuration(it.duration) : '' }}</span>
+            </div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-2 gap-4">
           <UFormField label="Type">
             <USelect
@@ -186,7 +265,7 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
 
         <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
           <USwitch v-model="thumb" label="Miniature" class="pb-2" />
-          <USwitch v-model="allPlaylist" label="Toute la playlist" class="pb-2" />
+          <USwitch v-if="!items.length" v-model="allPlaylist" label="Toute la playlist" class="pb-2" />
           <UFormField label="Sous-titres" help="vide = aucun">
             <UInput v-model="subs" size="sm" placeholder="fr, en" class="w-40" />
           </UFormField>

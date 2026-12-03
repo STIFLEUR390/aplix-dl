@@ -29,6 +29,8 @@ pub struct Options {
     pub out_dir: Option<PathBuf>,
     pub name: String,
     pub no_playlist: bool,
+    /// Indices à télécharger dans une playlist, syntaxe yt-dlp (`1-3,7`). `None` = tout.
+    pub playlist_items: Option<String>,
     pub cookies: Option<PathBuf>,
 }
 
@@ -43,6 +45,7 @@ impl Default for Options {
             out_dir: None,
             name: "%(title)s.%(ext)s".into(),
             no_playlist: false,
+            playlist_items: None,
             cookies: None,
         }
     }
@@ -111,6 +114,10 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
     }
     if opts.no_playlist {
         a.push("--no-playlist".into());
+    }
+    if let Some(items) = opts.playlist_items.as_deref().filter(|s| !s.trim().is_empty()) {
+        a.push("--playlist-items".into());
+        a.push(items.trim().to_string());
     }
     if let Some(c) = opts.cookies.as_deref().filter(|p| !p.as_os_str().is_empty()) {
         a.push("--cookies".into());
@@ -389,6 +396,8 @@ pub struct Probe {
 #[derive(Debug, Serialize)]
 pub struct PlaylistItem {
     pub id: String,
+    /// Position 1-based dans la playlist, base de `--playlist-items`.
+    pub index: Option<u64>,
     pub title: Option<String>,
     pub duration: Option<f64>,
     pub url: Option<String>,
@@ -482,6 +491,7 @@ pub fn playlist(url: &str) -> Result<Playlist> {
             arr.iter()
                 .map(|e| PlaylistItem {
                     id: e.get("id").and_then(|x| x.as_str()).unwrap_or("?").to_string(),
+                    index: e.get("playlist_index").and_then(|x| x.as_u64()),
                     title: e.get("title").and_then(|x| x.as_str()).map(str::to_string),
                     duration: e.get("duration").and_then(|x| x.as_f64()),
                     url: e.get("url").and_then(|x| x.as_str()).map(str::to_string),
@@ -511,6 +521,14 @@ mod tests {
         let sel = video_selector("best").unwrap();
         assert!(sel.contains(COMPAT), "{sel}");
         assert!(sel.starts_with("bv*"));
+    }
+
+    #[test]
+    fn playlist_items_are_passed_through() {
+        let opts = Options { playlist_items: Some(" 1-3,7 ".into()), ..Default::default() };
+        let args = build_args(&opts, "https://example.com/list");
+        let i = args.iter().position(|a| a == "--playlist-items").expect("--playlist-items absent");
+        assert_eq!(args[i + 1], "1-3,7");
     }
 
     #[test]

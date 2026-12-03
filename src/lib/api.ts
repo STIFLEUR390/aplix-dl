@@ -10,6 +10,7 @@ export interface Options {
   out_dir: string | null
   name: string
   no_playlist: boolean
+  playlist_items: string | null
   cookies: string | null
 }
 
@@ -59,6 +60,7 @@ export interface Probe {
 
 export interface PlaylistItem {
   id: string
+  index: number | null
   title: string | null
   duration: number | null
   url: string | null
