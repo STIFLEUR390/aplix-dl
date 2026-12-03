@@ -19,7 +19,7 @@ onMounted(refresh)
     <div class="flex h-screen bg-default text-default">
       <aside class="flex w-56 shrink-0 flex-col border-r border-default bg-elevated/30">
         <div class="flex items-center gap-2 px-4 py-5">
-          <UIcon name="i-lucide-download" class="size-5 text-primary" />
+          <img src="/logo.png" alt="" class="size-6 rounded" />
           <span class="text-sm font-semibold tracking-tight">Aplix Downloader</span>
         </div>
 
