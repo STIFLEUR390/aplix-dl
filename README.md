@@ -1,3 +1,5 @@
+<img src="app-icon.png" width="88" align="right" alt="" />
+
 # Aplix Downloader
 
 Téléchargeur de vidéos pour le bureau : vidéos seules, playlists entières ou listes de liens, avec le **français par défaut** (métadonnées, piste audio préférée, sous-titres `fr`).
