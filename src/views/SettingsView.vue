@@ -33,20 +33,25 @@ function recheck() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-6 px-6 py-6">
-    <header class="space-y-1">
-      <h1 class="text-xl font-semibold">Réglages</h1>
-      <p class="text-sm text-muted">Valeurs par défaut des prochains téléchargements. Le français est la langue de référence.</p>
-    </header>
+  <div class="mx-auto max-w-3xl space-y-4 px-6 py-5">
+    <UPageHeader
+      title="Réglages"
+      description="Valeurs par défaut des prochains téléchargements. Le français est la langue de référence."
+      :ui="{ root: 'py-0 border-0', title: 'text-xl font-semibold sm:text-xl!', description: 'text-sm' }"
+    />
 
     <UCard>
       <div class="space-y-5">
         <UFormField label="Dossier de sortie" help="Vide = dossier Téléchargements du système.">
-          <div class="flex gap-2">
+          <UFieldGroup class="w-full">
             <UInput v-model="outDir" readonly placeholder="/home/…/Téléchargements" class="flex-1" />
-            <UButton icon="i-lucide-folder-open" color="neutral" variant="outline" @click="pickDir" />
-            <UButton v-if="outDir" icon="i-lucide-x" color="neutral" variant="ghost" @click="outDir = ''" />
-          </div>
+            <UTooltip text="Choisir un dossier">
+              <UButton icon="i-lucide-folder-open" color="neutral" variant="outline" @click="pickDir" />
+            </UTooltip>
+            <UTooltip v-if="outDir" text="Vider">
+              <UButton icon="i-lucide-x" color="neutral" variant="outline" @click="outDir = ''" />
+            </UTooltip>
+          </UFieldGroup>
         </UFormField>
 
         <UFormField label="Langue" help="Langue des métadonnées et piste audio préférée.">
@@ -60,11 +65,15 @@ function recheck() {
         <USwitch v-model="thumb" label="Enregistrer la miniature" />
 
         <UFormField label="Cookies (export navigateur, cookies.txt)" help="Pour les vidéos privées ou réservées aux membres.">
-          <div class="flex gap-2">
+          <UFieldGroup class="w-full">
             <UInput v-model="cookies" readonly placeholder="aucun" class="flex-1" />
-            <UButton icon="i-lucide-file-key" color="neutral" variant="outline" @click="pickCookies" />
-            <UButton v-if="cookies" icon="i-lucide-x" color="neutral" variant="ghost" @click="cookies = ''" />
-          </div>
+            <UTooltip text="Choisir un cookies.txt">
+              <UButton icon="i-lucide-file-key" color="neutral" variant="outline" @click="pickCookies" />
+            </UTooltip>
+            <UTooltip v-if="cookies" text="Vider">
+              <UButton icon="i-lucide-x" color="neutral" variant="outline" @click="cookies = ''" />
+            </UTooltip>
+          </UFieldGroup>
         </UFormField>
       </div>
     </UCard>
@@ -73,9 +82,9 @@ function recheck() {
       <template #header>
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-medium">Dépendances</h2>
-          <UButton size="xs" variant="ghost" icon="i-lucide-refresh-cw" :loading="checking" @click="recheck">
-            Revérifier
-          </UButton>
+          <UTooltip text="Relancer le diagnostic">
+            <UButton size="xs" variant="ghost" icon="i-lucide-refresh-cw" :loading="checking" @click="recheck" />
+          </UTooltip>
         </div>
       </template>
 
@@ -99,7 +108,9 @@ function recheck() {
           <UIcon name="i-lucide-folder" class="text-muted" />
           <dt class="w-24 text-muted">sortie</dt>
           <dd class="min-w-0 flex-1 truncate">{{ outDir || props.diag.out_dir }}</dd>
-          <UButton size="xs" variant="ghost" icon="i-lucide-folder-open" @click="reveal(outDir)" />
+          <UTooltip text="Ouvrir le dossier">
+            <UButton size="xs" variant="ghost" icon="i-lucide-folder-open" @click="reveal(outDir)" />
+          </UTooltip>
         </div>
       </dl>
 

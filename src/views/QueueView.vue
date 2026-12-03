@@ -198,20 +198,25 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-6 px-6 py-6">
-    <header class="space-y-1">
-      <h1 class="text-xl font-semibold">Nouveaux téléchargements</h1>
-      <p class="text-sm text-muted">Une URL par ligne : vidéo, playlist ou liste de vidéos. Ctrl+Entrée lance tout.</p>
-    </header>
+  <div class="mx-auto max-w-3xl space-y-4 px-6 py-5">
+    <UPageHeader
+      title="Nouveaux téléchargements"
+      :ui="{ root: 'py-0 border-0', title: 'text-xl font-semibold sm:text-xl!', description: 'text-sm' }"
+    >
+      <template #description>
+        Une URL par ligne : vidéo, playlist ou liste de vidéos.
+        <UKbd value="Ctrl" /> + <UKbd value="Entrée" /> lance tout.
+      </template>
+    </UPageHeader>
 
-    <UCard>
-      <div class="space-y-4">
+    <UCard :ui="{ body: 'p-4 sm:p-4' }">
+      <div class="space-y-3">
         <UTextarea
           v-model="urls"
           :rows="3"
           placeholder="https://www.youtube.com/watch?v=…&#10;https://www.youtube.com/playlist?list=…"
           class="w-full"
-          @blur="look"
+          @focusout="look"
           @keydown="submitOnCtrlEnter"
         />
 
@@ -219,16 +224,20 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           <UIcon name="i-lucide-loader-circle" class="size-3 animate-spin" /> Analyse de l'URL…
         </p>
 
-        <div v-if="preview" class="flex gap-3 rounded-lg border border-default p-3">
-          <img v-if="preview.thumbnail" :src="preview.thumbnail" alt="" class="h-16 w-28 shrink-0 rounded object-cover" />
-          <div class="min-w-0 space-y-0.5 text-sm">
-            <p class="truncate font-medium">{{ preview.title }}</p>
-            <p class="truncate text-muted">
-              {{ preview.uploader }}<span v-if="preview.duration"> · {{ formatDuration(preview.duration) }}</span>
-            </p>
-            <UBadge v-if="preview.is_playlist" size="sm" variant="subtle" color="info">playlist</UBadge>
+        <UCard v-if="preview" variant="subtle" :ui="{ body: 'p-3' }">
+          <div class="flex items-center gap-3">
+            <img v-if="preview.thumbnail" :src="preview.thumbnail" alt="" class="h-16 w-28 shrink-0 rounded object-cover" />
+            <UUser
+              class="min-w-0 flex-1"
+              :name="preview.title ?? ''"
+              :description="
+                preview.duration ? `${preview.uploader ?? ''} · ${formatDuration(preview.duration)}` : (preview.uploader ?? '')
+              "
+              :ui="{ name: 'truncate', description: 'truncate' }"
+            />
+            <UBadge v-if="preview.is_playlist" size="sm" variant="subtle" color="info" class="shrink-0">playlist</UBadge>
           </div>
-        </div>
+        </UCard>
 
         <div v-if="preview?.is_playlist" class="space-y-2">
           <div class="flex flex-wrap items-center gap-2">
@@ -236,17 +245,19 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
               Choisir les vidéos
             </UButton>
             <template v-if="items.length">
-              <UButton size="xs" variant="ghost" @click="pickAll(true)">Tout</UButton>
-              <UButton size="xs" variant="ghost" @click="pickAll(false)">Rien</UButton>
+              <UFieldGroup size="xs">
+                <UButton variant="ghost" color="neutral" @click="pickAll(true)">Tout</UButton>
+                <UButton variant="ghost" color="neutral" @click="pickAll(false)">Rien</UButton>
+              </UFieldGroup>
               <span class="text-xs text-muted">{{ pickedCount }} / {{ items.length }} sélectionnées</span>
             </template>
           </div>
 
-          <div v-if="items.length" class="max-h-56 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+          <UScrollArea v-if="items.length" class="max-h-56 rounded-lg border border-default">
             <div
               v-for="it in items"
               :key="it.index"
-              class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-elevated/40"
+              class="flex cursor-pointer items-center gap-3 border-b border-default px-3 py-2 text-sm last:border-b-0 hover:bg-elevated/40"
               @click="picked[it.index] = !picked[it.index]"
             >
               <UCheckbox :model-value="picked[it.index]" class="pointer-events-none" />
@@ -254,7 +265,7 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
               <span class="min-w-0 flex-1 truncate">{{ it.title }}</span>
               <span class="shrink-0 text-xs text-muted">{{ it.duration ? formatDuration(it.duration) : '' }}</span>
             </div>
-          </div>
+          </UScrollArea>
         </div>
 
         <div class="grid grid-cols-2 gap-4">
@@ -287,10 +298,17 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
       </div>
     </UCard>
 
-    <section v-if="!jobs.length" class="px-1 text-sm text-muted">Aucun téléchargement en cours.</section>
+    <UEmpty
+      v-if="!jobs.length"
+      variant="naked"
+      size="sm"
+      title="Aucun téléchargement en cours"
+      description="Colle une URL ci-dessus, puis lance le téléchargement."
+      :ui="{ root: 'p-4', header: 'gap-1' }"
+    />
 
     <section v-if="jobs.length" class="space-y-2">
-      <h2 class="px-1 text-sm font-medium text-muted">File d'attente</h2>
+      <USeparator label="File d'attente" />
 
       <UCard v-for="job in jobs" :key="job.id" :ui="{ body: 'p-3 sm:p-4' }">
         <div class="space-y-2">
@@ -318,22 +336,18 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
             />
             <p class="min-w-0 flex-1 truncate text-sm">{{ job.title }}</p>
             <span class="text-xs tabular-nums text-muted">{{ job.percent.toFixed(0) }} %</span>
-            <UButton
-              v-if="job.status === 'running'"
-              icon="i-lucide-x"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              @click="stop(job.id)"
-            />
-            <UButton
-              v-if="job.status === 'done'"
-              icon="i-lucide-folder-open"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              @click="reveal(job.path ?? settings.outDir)"
-            />
+            <UTooltip v-if="job.status === 'running'" text="Annuler">
+              <UButton icon="i-lucide-x" size="xs" color="neutral" variant="ghost" @click="stop(job.id)" />
+            </UTooltip>
+            <UTooltip v-if="job.status === 'done'" text="Ouvrir le dossier">
+              <UButton
+                icon="i-lucide-folder-open"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                @click="reveal(job.path ?? settings.outDir)"
+              />
+            </UTooltip>
           </div>
 
           <UProgress
