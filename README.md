@@ -57,7 +57,8 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - `--extractor-args youtube:lang=fr` + `-S lang:fr` quand une langue est configurée ;
 - sous-titres `--write-subs --sub-langs … --convert-subs srt`, miniature optionnelle ;
 - plusieurs URLs à la fois (une par ligne), chaque téléchargement est un job indépendant, annulable ;
-- playlist : liste des vidéos (`--flat-playlist`), sélection à la carte (tout, rien, cases à cocher) convertie en `--playlist-items 1-3,7` ;
+- playlist : liste des vidéos (`--flat-playlist`), sélection à la carte (tout, rien, cases à cocher) ; chaque vidéo cochée devient **son propre job** (progression, annulation et reprise indépendantes) ;
+- analyse bornée : `--playlist-items 1` sur la sonde (sans ça, une URL de chaîne sortait 39 Mo de JSON et bloquait) et coupure à 45 s avec message d'erreur visible ;
 - repli sur `~/Téléchargements` quand aucun dossier n'est choisi ;
 - SponsorBlock intégré (`--sponsorblock-mark` / `--sponsorblock-remove`), chapitres incrustés (`--embed-chapters`) ou découpés en fichiers (`--split-chapters`) ;
 - reprises côté yt-dlp : `--retries 10 --fragment-retries 10 --extractor-retries 3 --retry-sleep linear=5:60`, plus `--sleep-requests 2` en mode prudent.
