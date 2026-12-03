@@ -1,0 +1,7 @@
+/target
+**/*.rs.bk
+*.mp4
+*.mp3
+*.webm
+*.m4a
+*.part

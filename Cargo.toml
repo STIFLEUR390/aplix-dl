@@ -1,0 +1,13 @@
+[package]
+name = "vdl"
+version = "0.1.0"
+edition = "2024"
+description = "Téléchargeur de vidéos en ligne — clone Rust de 4K Video Downloader+"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+strip = true
+lto = true
