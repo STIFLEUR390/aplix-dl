@@ -10,7 +10,18 @@ export const settings = reactive({
   subs: 'fr',
   lang: 'fr',
   thumb: false,
-  cookies: ''
+  cookies: '',
+  /** Téléchargements simultanés. */
+  maxParallel: 2,
+  /** Minutes avant de retenter une erreur de quota. */
+  retryDelay: 5,
+  /** Nombre de reprises automatiques d'un téléchargement en échec. */
+  maxRetries: 2,
+  /** SponsorBlock : `off`, `mark` ou `remove`. */
+  sponsorblock: 'off',
+  embedChapters: false,
+  /** Espace les requêtes pour éviter les HTTP 429. */
+  slowMode: false
 })
 
 const saved = localStorage.getItem(KEY)

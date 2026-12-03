@@ -90,8 +90,9 @@ onMounted(refresh)
             icon="i-lucide-triangle-alert"
             :description="diag.hint"
           />
-          <QueueView v-if="tab === 'queue'" />
-          <SettingsView v-else :diag="diag" @refresh="refresh" />
+          <!-- v-show : la file d'attente garde son état et ses écouteurs quand on change d'onglet. -->
+          <QueueView v-show="tab === 'queue'" />
+          <SettingsView v-show="tab !== 'queue'" :diag="diag" @refresh="refresh" />
         </main>
       </div>
     </div>

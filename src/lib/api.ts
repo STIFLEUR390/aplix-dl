@@ -11,6 +11,9 @@ export interface Options {
   name: string
   no_playlist: boolean
   split_chapters: boolean
+  embed_chapters: boolean
+  sponsorblock: string | null
+  slow_mode: boolean
   playlist_items: string | null
   cookies: string | null
 }
@@ -25,7 +28,7 @@ export interface Progress {
 export type JobEvent =
   | ({ type: 'progress' } & Progress)
   | { type: 'done'; path: string | null }
-  | { type: 'failed'; message: string }
+  | { type: 'failed'; message: string; retryable: boolean }
 
 export interface Diagnostic {
   yt_dlp: string | null

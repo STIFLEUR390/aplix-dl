@@ -31,6 +31,12 @@ pub struct Options {
     pub no_playlist: bool,
     /// Découpe le fichier en pistes selon les chapitres de la vidéo.
     pub split_chapters: bool,
+    /// Chapitres écrits dans le fichier final (`--embed-chapters`).
+    pub embed_chapters: bool,
+    /// SponsorBlock : `None` = désactivé, `Some("mark")` ou `Some("remove")`.
+    pub sponsorblock: Option<String>,
+    /// Espace les requêtes (`--sleep-requests`) pour éviter les HTTP 429.
+    pub slow_mode: bool,
     /// Indices à télécharger dans une playlist, syntaxe yt-dlp (`1-3,7`). `None` = tout.
     pub playlist_items: Option<String>,
     pub cookies: Option<PathBuf>,
@@ -48,6 +54,9 @@ impl Default for Options {
             name: "%(title)s.%(ext)s".into(),
             no_playlist: false,
             split_chapters: false,
+            embed_chapters: false,
+            sponsorblock: None,
+            slow_mode: false,
             playlist_items: None,
             cookies: None,
         }
@@ -96,6 +105,22 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
     a.push("--merge-output-format".into());
     a.push("mp4".into());
     a.push("--embed-metadata".into());
+    if opts.embed_chapters {
+        a.push("--embed-chapters".into());
+    }
+    // SponsorBlock est intégré à yt-dlp (pas un plugin externe).
+    let categories = "sponsor,selfpromo,interaction,intro,outro";
+    match opts.sponsorblock.as_deref().map(str::trim) {
+        Some("mark") => {
+            a.push("--sponsorblock-mark".into());
+            a.push(categories.into());
+        }
+        Some("remove") => {
+            a.push("--sponsorblock-remove".into());
+            a.push(categories.into());
+        }
+        _ => {}
+    }
 
     // Français par défaut : métadonnées YouTube, puis préférence de piste audio.
     if let Some(lang) = opts.lang.as_deref().filter(|l| !l.is_empty()) {
@@ -128,6 +153,19 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
     if let Some(c) = opts.cookies.as_deref().filter(|p| !p.as_os_str().is_empty()) {
         a.push("--cookies".into());
         a.push(c.to_string_lossy().into_owned());
+    }
+    // Reprises : les erreurs 429/5xx sont fréquentes, on réessaie avec un délai croissant.
+    for arg in [
+        "--retries", "10",
+        "--fragment-retries", "10",
+        "--extractor-retries", "3",
+        "--retry-sleep", "linear=5:60",
+    ] {
+        a.push(arg.into());
+    }
+    if opts.slow_mode {
+        a.push("--sleep-requests".into());
+        a.push("2".into());
     }
     // Sans dossier explicite, yt-dlp écrirait dans le cwd de l'app : on force Téléchargements.
     a.push("-P".into());
@@ -290,12 +328,39 @@ pub fn parse_destination(line: &str) -> Option<PathBuf> {
     line.split_once("Destination: ").map(|(_, p)| PathBuf::from(p.trim()))
 }
 
+/// Erreurs qui valent une nouvelle tentative plus tard (quota, réseau, 5xx).
+pub fn is_retryable(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    [
+        "429",
+        "too many requests",
+        "rate limit",
+        "rate-limit",
+        "http error 5",
+        "502",
+        "503",
+        "504",
+        "timed out",
+        "timeout",
+        "connection reset",
+        "closed connection",
+        "network is unreachable",
+        "temporary failure in name resolution",
+        "connection aborted",
+        "temporarily unavailable",
+        "unable to download webpage",
+        "service unavailable",
+    ]
+    .iter()
+    .any(|needle| m.contains(needle))
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum JobEvent {
     Progress(Progress),
     Done { path: Option<PathBuf> },
-    Failed { message: String },
+    Failed { message: String, retryable: bool },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -333,6 +398,7 @@ where
     let pid = child.id();
     let emit = std::sync::Arc::new(emit);
     let last_path = std::sync::Arc::new(std::sync::Mutex::new(None::<PathBuf>));
+    let last_error = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
 
     let readers: Vec<thread::JoinHandle<()>> = [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
         child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)]
@@ -341,6 +407,7 @@ where
     .map(|stream| {
         let emit = emit.clone();
         let last_path = last_path.clone();
+        let last_error = last_error.clone();
         let id = id.clone();
         thread::spawn(move || {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -349,6 +416,9 @@ where
                 }
                 if let Some(path) = parse_destination(&line) {
                     *last_path.lock().unwrap() = Some(path);
+                }
+                if line.contains("ERROR:") {
+                    *last_error.lock().unwrap() = line.trim().to_string();
                 }
             }
         })
@@ -362,12 +432,20 @@ where
             let _ = r.join();
         }
         let path = last_path.lock().unwrap().take();
+        let error = last_error.lock().unwrap().clone();
+        let message = |fallback: String| if error.is_empty() { fallback } else { error.clone() };
         match status {
             Ok(s) if s.success() => emit(&wait_id, JobEvent::Done { path }),
-            Ok(s) => emit(&wait_id, JobEvent::Failed {
-                message: format!("yt-dlp a échoué ({s})"),
-            }),
-            Err(e) => emit(&wait_id, JobEvent::Failed { message: e.to_string() }),
+            Ok(s) => {
+                let msg = message(format!("yt-dlp a échoué ({s})"));
+                let retryable = is_retryable(&msg);
+                emit(&wait_id, JobEvent::Failed { message: msg, retryable });
+            }
+            Err(e) => {
+                let msg = message(e.to_string());
+                let retryable = is_retryable(&msg);
+                emit(&wait_id, JobEvent::Failed { message: msg, retryable });
+            }
         }
     });
 
@@ -554,6 +632,26 @@ mod tests {
         assert!(args.iter().any(|a| a == "--split-chapters"));
         let i = args.iter().position(|a| a == "-o").expect("-o absent");
         assert_eq!(args[i + 1], "chapter:%(title)s.%(ext)s");
+    }
+
+    #[test]
+    fn sponsorblock_and_retries_are_wired() {
+        let opts = Options { sponsorblock: Some("remove".into()), slow_mode: true, ..Default::default() };
+        let args = build_args(&opts, "https://example.com/v");
+        let i = args.iter().position(|a| a == "--sponsorblock-remove").expect("sponsorblock absent");
+        assert!(args[i + 1].contains("sponsor"));
+        assert!(args.iter().any(|a| a == "--sleep-requests"));
+        assert!(args.iter().any(|a| a == "--retry-sleep"));
+    }
+
+    #[test]
+    fn rate_limit_errors_are_retryable() {
+        assert!(is_retryable("ERROR: HTTP Error 429: Too Many Requests"));
+        assert!(is_retryable("ERROR: Unable to download webpage: HTTP Error 503"));
+        assert!(!is_retryable("ERROR: Video unavailable"));
+        assert!(is_retryable(
+            "ERROR: [generic] 503: Unable to download webpage: Remote end closed connection without response"
+        ));
     }
 
     #[test]

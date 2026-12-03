@@ -13,6 +13,7 @@
     "@nuxt/ui": "^4.0.0",
     "@tauri-apps/api": "2.12.0",
     "@tauri-apps/plugin-dialog": "2.8.4",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2",
     "tailwindcss": "^4.0.0",
     "vue": "^3.5.13"

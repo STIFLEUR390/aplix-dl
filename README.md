@@ -47,4 +47,13 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - sous-titres `--write-subs --sub-langs … --convert-subs srt`, miniature optionnelle ;
 - plusieurs URLs à la fois (une par ligne), chaque téléchargement est un job indépendant, annulable ;
 - playlist : liste des vidéos (`--flat-playlist`), sélection à la carte (tout, rien, cases à cocher) convertie en `--playlist-items 1-3,7` ;
-- repli sur `~/Téléchargements` quand aucun dossier n'est choisi.
+- repli sur `~/Téléchargements` quand aucun dossier n'est choisi ;
+- SponsorBlock intégré (`--sponsorblock-mark` / `--sponsorblock-remove`), chapitres incrustés (`--embed-chapters`) ou découpés en fichiers (`--split-chapters`) ;
+- reprises côté yt-dlp : `--retries 10 --fragment-retries 10 --extractor-retries 3 --retry-sleep linear=5:60`, plus `--sleep-requests 2` en mode prudent.
+
+## File d'attente
+
+- N téléchargements simultanés (1 à 6, réglable) ; les autres attendent un créneau.
+- Un job qui échoue sur un refus temporaire (HTTP 429, 5xx, réseau) est **remis en attente** et relancé après un délai réglable (5 min par défaut), `2` fois par défaut. Un échec définitif (vidéo indisponible, URL non supportée) reste en erreur avec un bouton *Réessayer*.
+- La classification « réessayable » est dans le moteur Rust (`engine::is_retryable`), pas dans l'UI.
+- Une notification système signale la fin d'un téléchargement (`tauri-plugin-notification`).

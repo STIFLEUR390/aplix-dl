@@ -14,6 +14,26 @@ const cookies = computed({ get: () => settings.cookies, set: (v) => (settings.co
 const subs = computed({ get: () => settings.subs, set: (v) => (settings.subs = String(v)) })
 const lang = computed({ get: () => settings.lang, set: (v) => (settings.lang = String(v)) })
 const thumb = computed({ get: () => settings.thumb, set: (v) => (settings.thumb = Boolean(v)) })
+const embedChapters = computed({ get: () => settings.embedChapters, set: (v) => (settings.embedChapters = Boolean(v)) })
+const slowMode = computed({ get: () => settings.slowMode, set: (v) => (settings.slowMode = Boolean(v)) })
+const maxParallel = computed({
+  get: () => settings.maxParallel,
+  set: (v) => (settings.maxParallel = Math.min(6, Math.max(1, Number(v) || 1)))
+})
+const retryDelay = computed({
+  get: () => settings.retryDelay,
+  set: (v) => (settings.retryDelay = Math.min(120, Math.max(1, Number(v) || 5)))
+})
+const maxRetries = computed({
+  get: () => settings.maxRetries,
+  set: (v) => (settings.maxRetries = Math.min(5, Math.max(0, Number(v) || 0)))
+})
+
+const sponsorOptions = [
+  { label: 'Désactivé', value: 'off' },
+  { label: 'Marquer les segments', value: 'mark' },
+  { label: 'Supprimer les segments', value: 'remove' }
+]
 
 async function pickDir() {
   const dir = await open({ directory: true, multiple: false, defaultPath: settings.outDir || undefined })
@@ -63,6 +83,7 @@ function recheck() {
         </UFormField>
 
         <USwitch v-model="thumb" label="Enregistrer la miniature" />
+        <USwitch v-model="embedChapters" label="Incruster les chapitres dans le fichier" />
 
         <UFormField label="Cookies (export navigateur, cookies.txt)" help="Pour les vidéos privées ou réservées aux membres.">
           <UFieldGroup class="w-full">
@@ -75,6 +96,38 @@ function recheck() {
             </UTooltip>
           </UFieldGroup>
         </UFormField>
+      </div>
+    </UCard>
+
+    <UCard>
+      <template #header>
+        <h2 class="text-sm font-medium">Téléchargements</h2>
+      </template>
+
+      <div class="space-y-5">
+        <UFormField label="Téléchargements simultanés" help="1 à 6. Au-delà, YouTube limite les requêtes.">
+          <UInput v-model="maxParallel" type="number" min="1" max="6" class="w-24" />
+        </UFormField>
+
+        <UFormField
+          label="Reprise après erreur de quota"
+          help="Délai avant de relancer un téléchargement refusé (HTTP 429, 5xx, réseau)."
+        >
+          <UFieldGroup>
+            <UInput v-model="retryDelay" type="number" min="1" max="120" class="w-24" />
+            <UButton color="neutral" variant="outline" tabindex="-1" class="pointer-events-none">minutes</UButton>
+          </UFieldGroup>
+        </UFormField>
+
+        <UFormField label="Reprises automatiques" help="0 = jamais relancer sans action.">
+          <UInput v-model="maxRetries" type="number" min="0" max="5" class="w-24" />
+        </UFormField>
+
+        <UFormField label="SponsorBlock" help="Coupe ou marque les segments sponsorisés, intro, outro, auto-promo.">
+          <USelect v-model="settings.sponsorblock" :items="sponsorOptions" class="w-56" />
+        </UFormField>
+
+        <USwitch v-model="slowMode" label="Mode prudent (espace les requêtes)" />
       </div>
     </UCard>
 

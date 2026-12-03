@@ -1,19 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import { cancel, download, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
 import { settings } from '../lib/settings'
 
 interface Job {
+  /** Identifiant local, stable avant même le lancement de yt-dlp. */
+  cid: string
+  /** Identifiant yt-dlp, vide tant que le job est en attente. */
   id: string
   url: string
   title: string
+  opts: Options
   percent: number
   total: string | null
   speed: string | null
   eta: string | null
-  status: 'running' | 'done' | 'error' | 'cancelled'
+  status: 'pending' | 'running' | 'done' | 'error' | 'cancelled'
   path: string | null
   message: string
+  /** Reprises déjà tentées. */
+  attempts: number
+  /** Horodatage de la prochaine tentative automatique. */
+  retryAt: number | null
 }
 
 const urls = ref('')
@@ -54,11 +63,51 @@ const qualities = [
 ]
 const audioFormats = ['mp3', 'm4a', 'opus', 'flac', 'wav']
 
+const running = computed(() => jobs.value.filter((j) => j.status === 'running').length)
+const pending = computed(() => jobs.value.filter((j) => j.status === 'pending').length)
+const finished = computed(() => jobs.value.some((j) => j.status !== 'running' && j.status !== 'pending'))
+
 let unlisten: (() => void) | undefined
+let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   unlisten = await onJob(apply)
+  timer = setInterval(pump, 5000)
 })
-onUnmounted(() => unlisten?.())
+onUnmounted(() => {
+  unlisten?.()
+  if (timer) clearInterval(timer)
+})
+
+// File d'attente : `maxParallel` jobs lancés, les autres attendent leur tour ou leur reprise.
+function pendingLabel(job: Job): string {
+  if (!job.retryAt) return 'en attente d’un créneau'
+  const minutes = Math.max(1, Math.ceil((job.retryAt - Date.now()) / 60000))
+  return `nouvelle tentative dans ${minutes} min (${job.attempts}/${settings.maxRetries})`
+}
+
+function pump() {
+  const now = Date.now()
+  for (const job of [...jobs.value].reverse()) {
+    if (job.status !== 'pending') continue
+    if (job.retryAt && job.retryAt > now) continue
+    if (running.value >= Math.max(1, Number(settings.maxParallel) || 1)) return
+    void startJob(job)
+  }
+}
+
+async function startJob(job: Job) {
+  job.status = 'running'
+  job.message = ''
+  job.percent = 0
+  job.retryAt = null
+  job.attempts += 1
+  try {
+    job.id = await download(job.url, job.opts)
+  } catch (e) {
+    job.status = 'error'
+    job.message = String(e)
+  }
+}
 
 function apply(id: string, event: JobEvent) {
   const job = jobs.value.find((j) => j.id === id)
@@ -72,20 +121,61 @@ function apply(id: string, event: JobEvent) {
     job.status = 'done'
     job.percent = 100
     job.path = event.path
+    void notify(`Terminé : ${job.title}`)
+    pump()
   } else {
     if (job.status === 'cancelled') return // le SIGTERM de l'annulation n'est pas une erreur
-    job.status = 'error'
     job.message = event.message
+    if (event.retryable && job.attempts <= Number(settings.maxRetries)) {
+      job.status = 'pending'
+      job.retryAt = Date.now() + Math.max(1, Number(settings.retryDelay) || 1) * 60_000
+      toast.add({
+        title: 'Nouvelle tentative programmée',
+        description: `${job.title} — quota ou réseau, reprise dans ${settings.retryDelay} min`,
+        color: 'warning'
+      })
+    } else {
+      job.status = 'error'
+      void notify(`Échec : ${job.title}`)
+    }
+    pump()
   }
 }
 
-async function stop(id: string) {
-  const job = jobs.value.find((j) => j.id === id)
-  if (job) {
-    job.status = 'cancelled'
-    job.message = 'annulé'
+async function notify(body: string) {
+  try {
+    let granted = await isPermissionGranted()
+    if (!granted) granted = (await requestPermission()) === 'granted'
+    if (granted) sendNotification({ title: 'Aplix Downloader', body })
+  } catch {
+    /* notifications indisponibles : sans conséquence */
   }
-  await cancel(id)
+}
+
+async function stop(key: string) {
+  const job = jobs.value.find((j) => (j.id && j.id === key) || j.cid === key)
+  if (!job) return
+  job.status = 'cancelled'
+  job.message = 'annulé'
+  job.retryAt = null
+  if (job.id) await cancel(job.id)
+  pump()
+}
+
+/** Relance manuelle : le compteur de reprises est remis à zéro. */
+function retry(cid: string) {
+  const job = jobs.value.find((j) => j.cid === cid)
+  if (!job) return
+  job.status = 'pending'
+  job.message = ''
+  job.attempts = 0
+  job.retryAt = null
+  job.percent = 0
+  pump()
+}
+
+function clearFinished() {
+  jobs.value = jobs.value.filter((j) => j.status === 'running' || j.status === 'pending')
 }
 
 function links(): string[] {
@@ -145,53 +235,57 @@ function selection(): string {
   return out.join(',')
 }
 
-async function add() {
+function add() {
   const list = links()
   if (!list.length) {
     toast.add({ title: 'Aucun lien valide', description: 'Colle au moins une URL commençant par http.', color: 'error' })
     return
   }
   busy.value = true
+  const opts: Options = {
+    quality: settings.quality,
+    audio: mode.value === 'audio' ? settings.audioFormat : null,
+    subs: settings.subs.trim() || null,
+    lang: settings.lang.trim() || null,
+    thumb: thumb.value,
+    out_dir: settings.outDir || null,
+    name: '%(title)s.%(ext)s',
+    no_playlist: !allPlaylist.value,
+    split_chapters: chapters.value && mode.value === 'video',
+    embed_chapters: settings.embedChapters,
+    sponsorblock: settings.sponsorblock === 'off' ? null : settings.sponsorblock,
+    slow_mode: settings.slowMode,
+    playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null,
+    cookies: settings.cookies || null
+  }
+  const label =
+    list.length === 1 && preview.value?.title
+      ? `${preview.value.title}${pickedCount.value ? ` (${pickedCount.value} vidéos)` : ''}`
+      : null
   for (const link of list) {
-    const opts: Options = {
-      quality: settings.quality,
-      audio: mode.value === 'audio' ? settings.audioFormat : null,
-      subs: settings.subs.trim() || null,
-      lang: settings.lang.trim() || null,
-      thumb: thumb.value,
-      out_dir: settings.outDir || null,
-      name: '%(title)s.%(ext)s',
-      no_playlist: !allPlaylist.value,
-      split_chapters: chapters.value && mode.value === 'video',
-      playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null,
-      cookies: settings.cookies || null
-    }
-    try {
-      const id = await download(link, opts)
-      jobs.value.unshift({
-        id,
-        url: link,
-        title:
-          list.length === 1 && preview.value?.title
-            ? `${preview.value.title}${pickedCount.value ? ` (${pickedCount.value} vidéos)` : ''}`
-            : link,
-        percent: 0,
-        total: null,
-        speed: null,
-        eta: null,
-        status: 'running',
-        path: null,
-        message: ''
-      })
-    } catch (e) {
-      toast.add({ title: 'Lancement impossible', description: String(e), color: 'error' })
-    }
+    jobs.value.unshift({
+      cid: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      id: '',
+      url: link,
+      title: label ?? link,
+      opts: { ...opts },
+      percent: 0,
+      total: null,
+      speed: null,
+      eta: null,
+      status: 'pending',
+      path: null,
+      message: '',
+      attempts: 0,
+      retryAt: null
+    })
   }
   busy.value = false
   urls.value = ''
   preview.value = null
   items.value = []
   picked.value = {}
+  pump()
 }
 
 function submitOnCtrlEnter(e: KeyboardEvent) {
@@ -316,9 +410,14 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
     />
 
     <section v-if="jobs.length" class="space-y-2">
-      <USeparator label="File d'attente" />
+      <div class="flex items-center gap-2">
+        <USeparator :label="pending ? `File d'attente — ${running} en cours, ${pending} en attente` : `File d'attente — ${running} en cours`" class="flex-1" />
+        <UButton v-if="finished" size="xs" variant="ghost" color="neutral" icon="i-lucide-trash-2" @click="clearFinished">
+          Nettoyer
+        </UButton>
+      </div>
 
-      <UCard v-for="job in jobs" :key="job.id" :ui="{ body: 'p-3 sm:p-4' }">
+      <UCard v-for="job in jobs" :key="job.cid" :ui="{ body: 'p-3 sm:p-4' }">
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UIcon
@@ -329,7 +428,9 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
                     ? 'i-lucide-circle-alert'
                     : job.status === 'cancelled'
                       ? 'i-lucide-ban'
-                      : 'i-lucide-loader-circle'
+                      : job.status === 'pending'
+                        ? 'i-lucide-clock'
+                        : 'i-lucide-loader-circle'
               "
               :class="[
                 'size-4 shrink-0',
@@ -337,15 +438,23 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
                   ? 'text-success'
                   : job.status === 'error'
                     ? 'text-error'
-                    : job.status === 'cancelled'
+                    : job.status === 'cancelled' || job.status === 'pending'
                       ? 'text-muted'
                       : 'animate-spin text-primary'
               ]"
             />
             <p class="min-w-0 flex-1 truncate text-sm">{{ job.title }}</p>
-            <span class="text-xs tabular-nums text-muted">{{ job.percent.toFixed(0) }} %</span>
+            <span v-if="job.status === 'running' || job.status === 'done'" class="text-xs tabular-nums text-muted">
+              {{ job.percent.toFixed(0) }} %
+            </span>
             <UTooltip v-if="job.status === 'running'" text="Annuler">
-              <UButton icon="i-lucide-x" size="xs" color="neutral" variant="ghost" @click="stop(job.id)" />
+              <UButton icon="i-lucide-x" size="xs" color="neutral" variant="ghost" @click="stop(job.cid)" />
+            </UTooltip>
+            <UTooltip v-if="job.status === 'pending'" text="Retirer de la file">
+              <UButton icon="i-lucide-x" size="xs" color="neutral" variant="ghost" @click="stop(job.cid)" />
+            </UTooltip>
+            <UTooltip v-if="job.status === 'error'" text="Réessayer">
+              <UButton icon="i-lucide-rotate-ccw" size="xs" color="neutral" variant="ghost" @click="retry(job.cid)" />
             </UTooltip>
             <UTooltip v-if="job.status === 'done'" text="Ouvrir le dossier">
               <UButton
@@ -359,12 +468,16 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
           </div>
 
           <UProgress
+            v-if="job.status !== 'pending'"
             :model-value="job.percent"
             size="sm"
             :color="job.status === 'error' ? 'error' : job.status === 'done' ? 'success' : job.status === 'cancelled' ? 'neutral' : 'primary'"
           />
 
-          <p v-if="job.status === 'running'" class="text-xs text-muted">
+          <p v-if="job.status === 'pending'" class="text-xs text-muted">
+            {{ pendingLabel(job) }}
+          </p>
+          <p v-else-if="job.status === 'running'" class="text-xs text-muted">
             {{ [job.total, job.speed, job.eta && `reste ${job.eta}`].filter(Boolean).join(' · ') || 'démarrage…' }}
           </p>
           <p v-else-if="job.status === 'error'" class="text-xs text-error">{{ job.message }}</p>
