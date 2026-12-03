@@ -41,6 +41,7 @@ interface Item {
   index: number
   title: string
   duration: number | null
+  url: string
 }
 const items = ref<Item[]>([])
 const picked = ref<Record<number, boolean>>({})
@@ -194,8 +195,9 @@ async function look() {
   looking.value = true
   try {
     preview.value = await probe(first)
-  } catch {
+  } catch (e) {
     preview.value = null
+    toast.add({ title: 'Analyse impossible', description: String(e), color: 'error' })
   }
   looking.value = false
 }
@@ -208,7 +210,12 @@ async function loadList() {
     const pl = await playlist(first)
     items.value = pl.entries
       .filter((e) => e.index !== null)
-      .map((e) => ({ index: e.index as number, title: e.title ?? `vidéo ${e.index}`, duration: e.duration }))
+      .map((e) => ({
+        index: e.index as number,
+        title: e.title ?? `vidéo ${e.index}`,
+        duration: e.duration,
+        url: e.url ?? e.webpage_url ?? ''
+      }))
     picked.value = Object.fromEntries(items.value.map((i) => [i.index, true]))
   } catch (e) {
     toast.add({ title: 'Playlist illisible', description: String(e), color: 'error' })
@@ -256,20 +263,38 @@ function add() {
     embed_chapters: settings.embedChapters,
     sponsorblock: settings.sponsorblock === 'off' ? null : settings.sponsorblock,
     slow_mode: settings.slowMode,
-    playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null,
+    playlist_items: null,
     cookies: settings.cookies || null
   }
   const label =
-    list.length === 1 && preview.value?.title
-      ? `${preview.value.title}${pickedCount.value ? ` (${pickedCount.value} vidéos)` : ''}`
-      : null
-  for (const link of list) {
+    list.length === 1 && preview.value?.title ? preview.value.title : null
+
+  // Une playlist sélectionnée devient un job par vidéo : progression, annulation et
+  // reprise indépendantes, et la limite de simultanéité s'applique à chacune.
+  const chosen = items.value.filter((i) => picked.value[i.index])
+  const entries: { url: string; title: string; opts: Options }[] =
+    chosen.length > 0
+      ? chosen.map((i) => ({
+          url: i.url,
+          title: i.title,
+          opts: { ...opts, no_playlist: true, playlist_items: null }
+        }))
+      : list.map((link) => ({
+          url: link,
+          title: label ?? link,
+          opts: {
+            ...opts,
+            playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null
+          }
+        }))
+
+  for (const entry of entries.filter((e) => e.url.startsWith('http'))) {
     jobs.value.unshift({
       cid: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       id: '',
-      url: link,
-      title: label ?? link,
-      opts: { ...opts },
+      url: entry.url,
+      title: entry.title,
+      opts: entry.opts,
       percent: 0,
       total: null,
       speed: null,

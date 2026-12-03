@@ -6,10 +6,11 @@
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// H.264 + AAC : la combinaison que tous les lecteurs et téléviseurs avalent.
 const COMPAT: &str = "[vcodec^=avc1]+ba[acodec^=mp4a]";
@@ -146,20 +147,32 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
     if opts.split_chapters {
         a.push("--split-chapters".into());
     }
-    if let Some(items) = opts.playlist_items.as_deref().filter(|s| !s.trim().is_empty()) {
+    if let Some(items) = opts
+        .playlist_items
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         a.push("--playlist-items".into());
         a.push(items.trim().to_string());
     }
-    if let Some(c) = opts.cookies.as_deref().filter(|p| !p.as_os_str().is_empty()) {
+    if let Some(c) = opts
+        .cookies
+        .as_deref()
+        .filter(|p| !p.as_os_str().is_empty())
+    {
         a.push("--cookies".into());
         a.push(c.to_string_lossy().into_owned());
     }
     // Reprises : les erreurs 429/5xx sont fréquentes, on réessaie avec un délai croissant.
     for arg in [
-        "--retries", "10",
-        "--fragment-retries", "10",
-        "--extractor-retries", "3",
-        "--retry-sleep", "linear=5:60",
+        "--retries",
+        "10",
+        "--fragment-retries",
+        "10",
+        "--extractor-retries",
+        "3",
+        "--retry-sleep",
+        "linear=5:60",
     ] {
         a.push(arg.into());
     }
@@ -193,7 +206,9 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
 }
 
 pub fn default_out_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     ["Téléchargements", "Downloads", "Téléchargement"]
         .iter()
         .map(|d| home.join(d))
@@ -205,8 +220,13 @@ pub fn yt_dlp_path() -> Result<PathBuf> {
     if Command::new("yt-dlp").arg("--version").output().is_ok() {
         return Ok(PathBuf::from("yt-dlp"));
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    for candidate in [home.join(".local/bin/yt-dlp"), PathBuf::from("/usr/bin/yt-dlp")] {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    for candidate in [
+        home.join(".local/bin/yt-dlp"),
+        PathBuf::from("/usr/bin/yt-dlp"),
+    ] {
         if candidate.is_file() {
             return Ok(candidate);
         }
@@ -296,7 +316,13 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
 
     let field = |after: &str| {
         tail.find(after)
-            .map(|i| tail[i + after.len()..].split_whitespace().next().unwrap_or("").to_string())
+            .map(|i| {
+                tail[i + after.len()..]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
             .filter(|s| !s.is_empty())
     };
     let total = tail
@@ -304,7 +330,12 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
         .and_then(|r| r.split_whitespace().next())
         .map(|s| s.to_string());
 
-    Some(Progress { percent, total, speed: field(" at "), eta: field("ETA ") })
+    Some(Progress {
+        percent,
+        total,
+        speed: field(" at "),
+        eta: field("ETA "),
+    })
 }
 
 /// Chemin final annoncé par yt-dlp (`Destination:`, `Merging formats into`, `already been downloaded`).
@@ -325,7 +356,8 @@ pub fn parse_destination(line: &str) -> Option<PathBuf> {
             return Some(PathBuf::from(head));
         }
     }
-    line.split_once("Destination: ").map(|(_, p)| PathBuf::from(p.trim()))
+    line.split_once("Destination: ")
+        .map(|(_, p)| PathBuf::from(p.trim()))
 }
 
 /// Erreurs qui valent une nouvelle tentative plus tard (quota, réseau, 5xx).
@@ -400,8 +432,16 @@ where
     let last_path = std::sync::Arc::new(std::sync::Mutex::new(None::<PathBuf>));
     let last_error = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
 
-    let readers: Vec<thread::JoinHandle<()>> = [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
-        child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)]
+    let readers: Vec<thread::JoinHandle<()>> = [
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+    ]
     .into_iter()
     .flatten()
     .map(|stream| {
@@ -433,18 +473,36 @@ where
         }
         let path = last_path.lock().unwrap().take();
         let error = last_error.lock().unwrap().clone();
-        let message = |fallback: String| if error.is_empty() { fallback } else { error.clone() };
+        let message = |fallback: String| {
+            if error.is_empty() {
+                fallback
+            } else {
+                error.clone()
+            }
+        };
         match status {
             Ok(s) if s.success() => emit(&wait_id, JobEvent::Done { path }),
             Ok(s) => {
                 let msg = message(format!("yt-dlp a échoué ({s})"));
                 let retryable = is_retryable(&msg);
-                emit(&wait_id, JobEvent::Failed { message: msg, retryable });
+                emit(
+                    &wait_id,
+                    JobEvent::Failed {
+                        message: msg,
+                        retryable,
+                    },
+                );
             }
             Err(e) => {
                 let msg = message(e.to_string());
                 let retryable = is_retryable(&msg);
-                emit(&wait_id, JobEvent::Failed { message: msg, retryable });
+                emit(
+                    &wait_id,
+                    JobEvent::Failed {
+                        message: msg,
+                        retryable,
+                    },
+                );
             }
         }
     });
@@ -455,7 +513,9 @@ where
 /// `shortcut:` kill POSIX uniquement ; sous Windows il faudra `TerminateProcess`.
 pub fn cancel(pid: u32) {
     let pid = pid.to_string();
-    let _ = Command::new("pkill").args(["-TERM", "-P", pid.as_str()]).status();
+    let _ = Command::new("pkill")
+        .args(["-TERM", "-P", pid.as_str()])
+        .status();
     let _ = Command::new("kill").args(["-TERM", pid.as_str()]).status();
 }
 
@@ -500,22 +560,72 @@ pub struct Playlist {
     pub entries: Vec<PlaylistItem>,
 }
 
+/// Délai maximum d'une analyse : au-delà, une URL de chaîne bloque indéfiniment.
+const ANALYSE_TIMEOUT: Duration = Duration::from_secs(45);
+
 fn run_json(args: &[String]) -> Result<serde_json::Value> {
     let exe = yt_dlp_path()?;
-    let out = Command::new(exe)
+    let mut child = Command::new(exe)
         .args(args)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("exécution de yt-dlp")?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let line = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("échec yt-dlp");
+
+    // Les deux flux sont lus en parallèle : un gros JSON remplirait le tube et bloquerait l'enfant.
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let read = |mut s: Option<Box<dyn Read + Send>>| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(s) = s.as_mut() {
+                let _ = s.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out_h = read(stdout.map(|s| Box::new(s) as Box<dyn Read + Send>));
+    let err_h = read(stderr.map(|s| Box::new(s) as Box<dyn Read + Send>));
+
+    let deadline = Instant::now() + ANALYSE_TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.try_wait().context("attente de yt-dlp")? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!(
+                "yt-dlp n'a pas répondu en {} s — URL de chaîne ou réseau bloqué ?",
+                ANALYSE_TIMEOUT.as_secs()
+            );
+        }
+        thread::sleep(Duration::from_millis(150));
+    };
+
+    let stdout = out_h.join().unwrap_or_default();
+    let stderr = err_h.join().unwrap_or_default();
+    if !status.success() {
+        let err = String::from_utf8_lossy(&stderr);
+        let line = err
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or("échec yt-dlp");
         bail!("{line}");
     }
-    serde_json::from_slice(&out.stdout).context("réponse yt-dlp illisible")
+    serde_json::from_slice(&stdout).context("réponse yt-dlp illisible")
 }
 
 pub fn probe(url: &str) -> Result<Probe> {
-    let mut args = vec!["-J".to_string(), "--no-playlist".into(), "--no-warnings".into()];
+    // `--playlist-items 1` : sans lui, une URL de playlist fait sortir 39 Mo de JSON
+    // (toutes les entrées complètes) et l'analyse dépasse le délai.
+    let mut args = vec![
+        "-J".to_string(),
+        "--no-playlist".into(),
+        "--no-warnings".into(),
+        "--playlist-items".into(),
+        "1".into(),
+    ];
     if let Some(rt) = js_runtime() {
         args.extend(["--js-runtimes".to_string(), rt]);
     }
@@ -537,14 +647,25 @@ pub fn probe(url: &str) -> Result<Probe> {
         .map(|arr| {
             arr.iter()
                 .map(|f| Format {
-                    format_id: f.get("format_id").and_then(|x| x.as_str()).unwrap_or("?").to_string(),
-                    ext: f.get("ext").and_then(|x| x.as_str()).unwrap_or("?").to_string(),
+                    format_id: f
+                        .get("format_id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("?")
+                        .to_string(),
+                    ext: f
+                        .get("ext")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("?")
+                        .to_string(),
                     height: f.get("height").and_then(|x| x.as_u64()).map(|h| h as u32),
                     fps: f.get("fps").and_then(|x| x.as_f64()),
                     vcodec: f.get("vcodec").and_then(|x| x.as_str()).map(str::to_string),
                     acodec: f.get("acodec").and_then(|x| x.as_str()).map(str::to_string),
                     filesize: f.get("filesize").and_then(|x| x.as_u64()),
-                    format_note: f.get("format_note").and_then(|x| x.as_str()).map(str::to_string),
+                    format_note: f
+                        .get("format_note")
+                        .and_then(|x| x.as_str())
+                        .map(str::to_string),
                 })
                 .collect()
         })
@@ -559,6 +680,18 @@ pub fn probe(url: &str) -> Result<Probe> {
         is_playlist,
         formats,
     })
+}
+
+/// `--flat-playlist` donne souvent un simple identifiant : on veut une URL lançable par job.
+fn item_url(e: &serde_json::Value) -> Option<String> {
+    let text = |k: &str| e.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    if let Some(w) = text("webpage_url") {
+        return Some(w);
+    }
+    match text("url") {
+        Some(u) if u.starts_with("http") => Some(u),
+        _ => text("id").map(|id| format!("https://www.youtube.com/watch?v={id}")),
+    }
 }
 
 pub fn playlist(url: &str) -> Result<Playlist> {
@@ -581,15 +714,22 @@ pub fn playlist(url: &str) -> Result<Playlist> {
             arr.iter()
                 .enumerate()
                 .map(|(pos, e)| PlaylistItem {
-                    id: e.get("id").and_then(|x| x.as_str()).unwrap_or("?").to_string(),
+                    id: e
+                        .get("id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("?")
+                        .to_string(),
                     index: e
                         .get("playlist_index")
                         .and_then(|x| x.as_u64())
                         .or(Some(pos as u64 + 1)),
                     title: e.get("title").and_then(|x| x.as_str()).map(str::to_string),
                     duration: e.get("duration").and_then(|x| x.as_f64()),
-                    url: e.get("url").and_then(|x| x.as_str()).map(str::to_string),
-                    webpage_url: e.get("webpage_url").and_then(|x| x.as_str()).map(str::to_string),
+                    url: item_url(e),
+                    webpage_url: e
+                        .get("webpage_url")
+                        .and_then(|x| x.as_str())
+                        .map(str::to_string),
                 })
                 .collect()
         })
@@ -597,13 +737,18 @@ pub fn playlist(url: &str) -> Result<Playlist> {
 
     Ok(Playlist {
         title: v.get("title").and_then(|x| x.as_str()).map(str::to_string),
-        uploader: v.get("uploader").and_then(|x| x.as_str()).map(str::to_string),
+        uploader: v
+            .get("uploader")
+            .and_then(|x| x.as_str())
+            .map(str::to_string),
         entries,
     })
 }
 
 pub fn parent_dir(path: &Path) -> PathBuf {
-    path.parent().map(Path::to_path_buf).unwrap_or_else(|| default_out_dir())
+    path.parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_out_dir)
 }
 
 #[cfg(test)]
@@ -619,15 +764,37 @@ mod tests {
 
     #[test]
     fn playlist_items_are_passed_through() {
-        let opts = Options { playlist_items: Some(" 1-3,7 ".into()), ..Default::default() };
+        let opts = Options {
+            playlist_items: Some(" 1-3,7 ".into()),
+            ..Default::default()
+        };
         let args = build_args(&opts, "https://example.com/list");
-        let i = args.iter().position(|a| a == "--playlist-items").expect("--playlist-items absent");
+        let i = args
+            .iter()
+            .position(|a| a == "--playlist-items")
+            .expect("--playlist-items absent");
         assert_eq!(args[i + 1], "1-3,7");
     }
 
     #[test]
+    fn playlist_items_get_an_absolute_url() {
+        let v: serde_json::Value =
+            serde_json::from_str(r#"{"id":"abc123","url":"abc123"}"#).unwrap();
+        assert_eq!(
+            item_url(&v).as_deref(),
+            Some("https://www.youtube.com/watch?v=abc123")
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(r#"{"id":"x","url":"https://vimeo.com/1"}"#).unwrap();
+        assert_eq!(item_url(&v).as_deref(), Some("https://vimeo.com/1"));
+    }
+
+    #[test]
     fn chapters_are_split_into_separate_files() {
-        let opts = Options { split_chapters: true, ..Default::default() };
+        let opts = Options {
+            split_chapters: true,
+            ..Default::default()
+        };
         let args = build_args(&opts, "https://example.com/v");
         assert!(args.iter().any(|a| a == "--split-chapters"));
         let i = args.iter().position(|a| a == "-o").expect("-o absent");
@@ -636,9 +803,16 @@ mod tests {
 
     #[test]
     fn sponsorblock_and_retries_are_wired() {
-        let opts = Options { sponsorblock: Some("remove".into()), slow_mode: true, ..Default::default() };
+        let opts = Options {
+            sponsorblock: Some("remove".into()),
+            slow_mode: true,
+            ..Default::default()
+        };
         let args = build_args(&opts, "https://example.com/v");
-        let i = args.iter().position(|a| a == "--sponsorblock-remove").expect("sponsorblock absent");
+        let i = args
+            .iter()
+            .position(|a| a == "--sponsorblock-remove")
+            .expect("sponsorblock absent");
         assert!(args[i + 1].contains("sponsor"));
         assert!(args.iter().any(|a| a == "--sleep-requests"));
         assert!(args.iter().any(|a| a == "--retry-sleep"));
@@ -647,7 +821,9 @@ mod tests {
     #[test]
     fn rate_limit_errors_are_retryable() {
         assert!(is_retryable("ERROR: HTTP Error 429: Too Many Requests"));
-        assert!(is_retryable("ERROR: Unable to download webpage: HTTP Error 503"));
+        assert!(is_retryable(
+            "ERROR: Unable to download webpage: HTTP Error 503"
+        ));
         assert!(!is_retryable("ERROR: Video unavailable"));
         assert!(is_retryable(
             "ERROR: [generic] 503: Unable to download webpage: Remote end closed connection without response"
@@ -670,7 +846,10 @@ mod tests {
 
     #[test]
     fn audio_mode_drops_video_selector() {
-        let opts = Options { audio: Some("mp3".into()), ..Default::default() };
+        let opts = Options {
+            audio: Some("mp3".into()),
+            ..Default::default()
+        };
         let args = build_args(&opts, "https://example.com/v");
         assert!(args.windows(2).any(|w| w == ["-x", "--audio-format"]));
         assert!(!args.contains(&"-f".to_string()));
@@ -681,7 +860,10 @@ mod tests {
         let args = build_args(&Options::default(), "https://example.com/v");
         assert!(args.contains(&"youtube:lang=fr".to_string()));
         assert!(args.contains(&"lang:fr".to_string()));
-        assert!(args.contains(&"fr".to_string()), "sous-titres fr par défaut");
+        assert!(
+            args.contains(&"fr".to_string()),
+            "sous-titres fr par défaut"
+        );
     }
 
     #[test]
