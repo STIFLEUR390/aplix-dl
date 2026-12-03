@@ -1,7 +1,47 @@
-# Tauri + Vue + TypeScript
+# Aplix Downloader
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Téléchargeur de vidéos pour le bureau : vidéos seules, playlists entières ou listes de liens, avec le **français par défaut** (métadonnées, piste audio préférée, sous-titres `fr`).
 
-## Recommended IDE Setup
+Interface Tauri 2 + Vue 3 + Nuxt UI ; le moteur Rust (`src-tauri/src/engine.rs`) délègue l'extraction à `yt-dlp` et le muxage à `ffmpeg`. C'est le même code qui construit les arguments, analyse la progression et gère l'annulation.
 
-- [VS Code](https://code.visualstudio.com/) + [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+## Prérequis
+
+| Outil | Rôle | Installation |
+|-------|------|--------------|
+| `yt-dlp` | extraction | `uv tool install yt-dlp` ou `sudo dnf install yt-dlp` |
+| `ffmpeg` | muxage, extraction audio | paquet système |
+| `node` / `deno` / `bun` | résolution des challenges JS de YouTube | déjà présent |
+
+L'onglet **Réglages** affiche l'état de ces dépendances (bouton *Revérifier*).
+
+## Développement
+
+```bash
+bun install
+bun run tauri dev
+```
+
+## Build
+
+```bash
+bun run tauri build      # paquets deb / AppImage dans src-tauri/target/release/bundle
+```
+
+## Tests
+
+```bash
+cd src-tauri && cargo test
+bunx vue-tsc --noEmit
+```
+
+## Outillage agent (dev uniquement)
+
+Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions)]` : il ouvre un serveur WebSocket sur `0.0.0.0:9223` pour piloter l'app (captures, clics, IPC) via le serveur MCP `@hypothesi/tauri-mcp-server`. Il n'existe pas dans les builds release. `withGlobalTauri` est activé pour que la passerelle puisse parler au webview.
+
+## Ce que fait le moteur
+
+- sélecteur de format privilégiant H.264 + AAC (`[vcodec^=avc1]+ba[acodec^=mp4a]`) pour un MP4 lisible partout ;
+- `--extractor-args youtube:lang=fr` + `-S lang:fr` quand une langue est configurée ;
+- sous-titres `--write-subs --sub-langs … --convert-subs srt`, miniature optionnelle ;
+- plusieurs URLs à la fois (une par ligne), chaque téléchargement est un job indépendant, annulable ;
+- repli sur `~/Téléchargements` quand aucun dossier n'est choisi.

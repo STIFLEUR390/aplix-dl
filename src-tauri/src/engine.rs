@@ -116,10 +116,16 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
         a.push("--cookies".into());
         a.push(c.to_string_lossy().into_owned());
     }
-    if let Some(dir) = &opts.out_dir {
-        a.push("-P".into());
-        a.push(dir.to_string_lossy().into_owned());
-    }
+    // Sans dossier explicite, yt-dlp écrirait dans le cwd de l'app : on force Téléchargements.
+    a.push("-P".into());
+    a.push(
+        opts.out_dir
+            .clone()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(default_out_dir)
+            .to_string_lossy()
+            .into_owned(),
+    );
     a.push("-o".into());
     a.push(opts.name.clone());
     a.push("--no-overwrites".into());
@@ -505,6 +511,13 @@ mod tests {
         let sel = video_selector("best").unwrap();
         assert!(sel.contains(COMPAT), "{sel}");
         assert!(sel.starts_with("bv*"));
+    }
+
+    #[test]
+    fn output_dir_falls_back_to_downloads() {
+        let args = build_args(&Options::default(), "https://example.com/v");
+        let i = args.iter().position(|a| a == "-P").expect("-P absent");
+        assert_eq!(args[i + 1], default_out_dir().to_string_lossy());
     }
 
     #[test]
