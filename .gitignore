@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Aplix Downloader
+*.mp4
+*.mp3
+*.webm
+*.m4a
+*.part
+auto-imports.d.ts
+components.d.ts

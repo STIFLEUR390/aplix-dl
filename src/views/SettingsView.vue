@@ -1,0 +1,116 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { open } from '@tauri-apps/plugin-dialog'
+import { reveal, type Diagnostic } from '../lib/api'
+import { settings } from '../lib/settings'
+
+const props = defineProps<{ diag: Diagnostic | null }>()
+const emit = defineEmits<{ refresh: [] }>()
+
+const checking = ref(false)
+
+const outDir = computed({ get: () => settings.outDir, set: (v) => (settings.outDir = String(v)) })
+const cookies = computed({ get: () => settings.cookies, set: (v) => (settings.cookies = String(v)) })
+const subs = computed({ get: () => settings.subs, set: (v) => (settings.subs = String(v)) })
+const lang = computed({ get: () => settings.lang, set: (v) => (settings.lang = String(v)) })
+const thumb = computed({ get: () => settings.thumb, set: (v) => (settings.thumb = Boolean(v)) })
+
+async function pickDir() {
+  const dir = await open({ directory: true, multiple: false, defaultPath: settings.outDir || undefined })
+  if (typeof dir === 'string') settings.outDir = dir
+}
+
+async function pickCookies() {
+  const file = await open({ multiple: false, filters: [{ name: 'cookies.txt', extensions: ['txt'] }] })
+  if (typeof file === 'string') settings.cookies = file
+}
+
+function recheck() {
+  checking.value = true
+  emit('refresh')
+  setTimeout(() => (checking.value = false), 600)
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-3xl space-y-6 px-6 py-6">
+    <header class="space-y-1">
+      <h1 class="text-xl font-semibold">Réglages</h1>
+      <p class="text-sm text-muted">Valeurs par défaut des prochains téléchargements. Le français est la langue de référence.</p>
+    </header>
+
+    <UCard>
+      <div class="space-y-5">
+        <UFormField label="Dossier de sortie" help="Vide = dossier Téléchargements du système.">
+          <div class="flex gap-2">
+            <UInput v-model="outDir" readonly placeholder="/home/…/Téléchargements" class="flex-1" />
+            <UButton icon="i-lucide-folder-open" color="neutral" variant="outline" @click="pickDir" />
+            <UButton v-if="outDir" icon="i-lucide-x" color="neutral" variant="ghost" @click="outDir = ''" />
+          </div>
+        </UFormField>
+
+        <UFormField label="Langue" help="Langue des métadonnées et piste audio préférée.">
+          <UInput v-model="lang" placeholder="fr" class="w-24" />
+        </UFormField>
+
+        <UFormField label="Sous-titres par défaut" help="Langues séparées par une virgule, ex. fr ou fr,en. Vide = aucun.">
+          <UInput v-model="subs" placeholder="fr" class="w-40" />
+        </UFormField>
+
+        <USwitch v-model="thumb" label="Enregistrer la miniature" />
+
+        <UFormField label="Cookies (export navigateur, cookies.txt)" help="Pour les vidéos privées ou réservées aux membres.">
+          <div class="flex gap-2">
+            <UInput v-model="cookies" readonly placeholder="aucun" class="flex-1" />
+            <UButton icon="i-lucide-file-key" color="neutral" variant="outline" @click="pickCookies" />
+            <UButton v-if="cookies" icon="i-lucide-x" color="neutral" variant="ghost" @click="cookies = ''" />
+          </div>
+        </UFormField>
+      </div>
+    </UCard>
+
+    <UCard>
+      <template #header>
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-medium">Dépendances</h2>
+          <UButton size="xs" variant="ghost" icon="i-lucide-refresh-cw" :loading="checking" @click="recheck">
+            Revérifier
+          </UButton>
+        </div>
+      </template>
+
+      <dl v-if="props.diag" class="space-y-2 text-sm">
+        <div class="flex items-center gap-2">
+          <UIcon :name="props.diag.yt_dlp ? 'i-lucide-check' : 'i-lucide-x'" :class="props.diag.yt_dlp ? 'text-success' : 'text-error'" />
+          <dt class="w-24 text-muted">yt-dlp</dt>
+          <dd class="min-w-0 flex-1 truncate">{{ props.diag.yt_dlp_version ?? 'introuvable' }}</dd>
+        </div>
+        <div class="flex items-center gap-2">
+          <UIcon :name="props.diag.ffmpeg ? 'i-lucide-check' : 'i-lucide-x'" :class="props.diag.ffmpeg ? 'text-success' : 'text-error'" />
+          <dt class="w-24 text-muted">ffmpeg</dt>
+          <dd class="min-w-0 flex-1 truncate">{{ props.diag.ffmpeg_version ?? 'introuvable' }}</dd>
+        </div>
+        <div class="flex items-center gap-2">
+          <UIcon :name="props.diag.js_runtime ? 'i-lucide-check' : 'i-lucide-minus'" :class="props.diag.js_runtime ? 'text-success' : 'text-muted'" />
+          <dt class="w-24 text-muted">runtime JS</dt>
+          <dd class="min-w-0 flex-1 truncate">{{ props.diag.js_runtime ?? 'aucun (certaines vidéos échoueront)' }}</dd>
+        </div>
+        <div class="flex items-center gap-2">
+          <UIcon name="i-lucide-folder" class="text-muted" />
+          <dt class="w-24 text-muted">sortie</dt>
+          <dd class="min-w-0 flex-1 truncate">{{ outDir || props.diag.out_dir }}</dd>
+          <UButton size="xs" variant="ghost" icon="i-lucide-folder-open" @click="reveal(outDir)" />
+        </div>
+      </dl>
+
+      <UAlert
+        v-if="props.diag?.hint"
+        class="mt-4"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :description="props.diag.hint"
+      />
+    </UCard>
+  </div>
+</template>
