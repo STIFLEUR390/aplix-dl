@@ -29,6 +29,8 @@ pub struct Options {
     pub out_dir: Option<PathBuf>,
     pub name: String,
     pub no_playlist: bool,
+    /// Découpe le fichier en pistes selon les chapitres de la vidéo.
+    pub split_chapters: bool,
     /// Indices à télécharger dans une playlist, syntaxe yt-dlp (`1-3,7`). `None` = tout.
     pub playlist_items: Option<String>,
     pub cookies: Option<PathBuf>,
@@ -45,6 +47,7 @@ impl Default for Options {
             out_dir: None,
             name: "%(title)s.%(ext)s".into(),
             no_playlist: false,
+            split_chapters: false,
             playlist_items: None,
             cookies: None,
         }
@@ -115,6 +118,9 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
     if opts.no_playlist {
         a.push("--no-playlist".into());
     }
+    if opts.split_chapters {
+        a.push("--split-chapters".into());
+    }
     if let Some(items) = opts.playlist_items.as_deref().filter(|s| !s.trim().is_empty()) {
         a.push("--playlist-items".into());
         a.push(items.trim().to_string());
@@ -134,7 +140,12 @@ pub fn build_args(opts: &Options, url: &str) -> Vec<String> {
             .into_owned(),
     );
     a.push("-o".into());
-    a.push(opts.name.clone());
+    // `chapter:` fait nommer chaque piste d'après son chapitre ; le préfixe n'est valable qu'en tête.
+    if opts.split_chapters && !opts.name.starts_with("chapter:") {
+        a.push(format!("chapter:{}", opts.name));
+    } else {
+        a.push(opts.name.clone());
+    }
     a.push("--no-overwrites".into());
     a.push("--concurrent-fragments".into());
     a.push("4".into());
@@ -534,6 +545,15 @@ mod tests {
         let args = build_args(&opts, "https://example.com/list");
         let i = args.iter().position(|a| a == "--playlist-items").expect("--playlist-items absent");
         assert_eq!(args[i + 1], "1-3,7");
+    }
+
+    #[test]
+    fn chapters_are_split_into_separate_files() {
+        let opts = Options { split_chapters: true, ..Default::default() };
+        let args = build_args(&opts, "https://example.com/v");
+        assert!(args.iter().any(|a| a == "--split-chapters"));
+        let i = args.iter().position(|a| a == "-o").expect("-o absent");
+        assert_eq!(args[i + 1], "chapter:%(title)s.%(ext)s");
     }
 
     #[test]

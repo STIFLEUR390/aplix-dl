@@ -19,6 +19,7 @@ interface Job {
 const urls = ref('')
 const mode = ref<'video' | 'audio'>('video')
 const thumb = ref(settings.thumb)
+const chapters = ref(false)
 const allPlaylist = ref(true)
 const preview = ref<Probe | null>(null)
 const jobs = ref<Job[]>([])
@@ -161,6 +162,7 @@ async function add() {
       out_dir: settings.outDir || null,
       name: '%(title)s.%(ext)s',
       no_playlist: !allPlaylist.value,
+      split_chapters: chapters.value && mode.value === 'video',
       playlist_items: pickedCount.value > 0 && pickedCount.value < items.value.length ? selection() : null,
       cookies: settings.cookies || null
     }
@@ -287,6 +289,12 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
         <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
           <USwitch v-model="thumb" label="Miniature" class="pb-2" />
           <USwitch v-if="!items.length" v-model="allPlaylist" label="Toute la playlist" class="pb-2" />
+          <USwitch
+            v-if="mode === 'video'"
+            v-model="chapters"
+            label="Découper par chapitres"
+            class="pb-2"
+          />
           <UFormField label="Sous-titres" help="vide = aucun">
             <UInput v-model="subs" size="sm" placeholder="fr, en" class="w-40" />
           </UFormField>

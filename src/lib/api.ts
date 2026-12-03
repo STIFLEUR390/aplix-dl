@@ -10,6 +10,7 @@ export interface Options {
   out_dir: string | null
   name: string
   no_playlist: boolean
+  split_chapters: boolean
   playlist_items: string | null
   cookies: string | null
 }
