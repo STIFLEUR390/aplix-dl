@@ -1,0 +1,53 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - name: Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Dépendances front
+        run: bun install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Aplix Downloader v__VERSION__'
+          releaseBody: |
+            Téléchargeur de vidéos pour le bureau (Tauri 2 + Vue 3).
+
+            **Installation Linux**
+            - Debian/Ubuntu : `sudo apt install ./Aplix-Downloader_*_amd64.deb`
+            - Fedora : `sudo dnf install ./Aplix-Downloader-*.x86_64.rpm`
+            - Autre : AppImage, `chmod +x` puis exécuter.
+
+            Prérequis : `yt-dlp` et `ffmpeg` dans le `PATH` (`uv tool install yt-dlp`).
+          releaseDraft: false
+          prerelease: false
