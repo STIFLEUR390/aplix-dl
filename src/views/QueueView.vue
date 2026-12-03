@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import { cancel, download, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
+import { useToast } from '@nuxt/ui/composables'
 import { settings } from '../lib/settings'
 
 interface Job {
