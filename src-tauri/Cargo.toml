@@ -1,6 +1,6 @@
 [package]
 name = "aplix-dl"
-version = "0.2.0"
+version = "0.3.0"
 description = "Aplix Downloader — téléchargeur de vidéos (YouTube, Vimeo, TikTok, playlists)"
 authors = ["Aplix"]
 edition = "2024"

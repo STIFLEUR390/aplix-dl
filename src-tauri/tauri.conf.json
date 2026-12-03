@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Aplix Downloader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "nl.aplix.downloader",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -36,7 +36,7 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
-    "shortDescription": "Aplix Downloader — téléchargeur de vidéos",
-    "longDescription": "Télécharge une vidéo, une playlist ou une liste de liens à la qualité choisie, en français par défaut (sous-titres et piste audio)."
+    "shortDescription": "Aplix Downloader \u2014 t\u00e9l\u00e9chargeur de vid\u00e9os",
+    "longDescription": "T\u00e9l\u00e9charge une vid\u00e9o, une playlist ou une liste de liens \u00e0 la qualit\u00e9 choisie, en fran\u00e7ais par d\u00e9faut (sous-titres et piste audio)."
   }
 }
