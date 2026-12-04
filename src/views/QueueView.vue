@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import { cancel, download, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
+import { cancel, download, filterPlaylist, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
 import { useToast } from '@nuxt/ui/composables'
 import { settings } from '../lib/settings'
 
@@ -45,9 +45,17 @@ interface Item {
 }
 const items = ref<Item[]>([])
 const picked = ref<Record<number, boolean>>({})
+/** Recherche sémantique dans les titres ; `hidden` vide = aucune ligne masquée. */
+const query = ref('')
+const hidden = ref<number[]>([])
+const visible = computed(() =>
+  hidden.value.length ? items.value.filter((i) => !hidden.value.includes(i.index)) : items.value
+)
 const listing = ref(false)
 const looking = ref(false)
 const pickedCount = computed(() => items.value.filter((i) => picked.value[i.index]).length)
+/** Sélection parmi les lignes affichées, quand une recherche masque le reste. */
+const visiblePicked = computed(() => visible.value.filter((i) => picked.value[i.index]).length)
 
 // Computed inscriptibles : les réglages restent partagés et typés dans le template.
 const quality = computed({ get: () => settings.quality, set: (v) => (settings.quality = String(v)) })
@@ -223,8 +231,27 @@ async function loadList() {
   listing.value = false
 }
 
+async function search() {
+  const text = query.value.trim()
+  if (!text || !items.value.length) {
+    hidden.value = []
+    return
+  }
+  try {
+    // `keep` contient des positions dans la liste envoyée, pas des numéros de vidéo.
+    const keep = await filterPlaylist(text, items.value.map((i) => i.title))
+    hidden.value = items.value.filter((_, pos) => !keep.includes(pos)).map((i) => i.index)
+  } catch (e) {
+    toast.add({ title: 'Recherche impossible', description: String(e), color: 'error' })
+  }
+}
+
 function pickAll(value: boolean) {
-  picked.value = Object.fromEntries(items.value.map((i) => [i.index, value]))
+  // Ne coche que ce qui est visible : après une recherche, « Tout » = les résultats.
+  picked.value = {
+    ...picked.value,
+    ...Object.fromEntries(visible.value.map((i) => [i.index, value]))
+  }
 }
 
 // « 1-3,7 » : les plages consécutives sont compactées.
@@ -371,13 +398,42 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
                 <UButton variant="ghost" color="neutral" @click="pickAll(true)">Tout</UButton>
                 <UButton variant="ghost" color="neutral" @click="pickAll(false)">Rien</UButton>
               </UFieldGroup>
-              <span class="text-xs text-muted">{{ pickedCount }} / {{ items.length }} sélectionnées</span>
+              <span class="text-xs text-muted">
+                {{
+                  hidden.length
+                    ? `${visiblePicked} / ${visible.length} affichées`
+                    : `${pickedCount} / ${items.length} sélectionnées`
+                }}
+              </span>
             </template>
           </div>
 
+          <UInput
+            v-if="items.length"
+            v-model="query"
+            icon="i-lucide-search"
+            size="sm"
+            class="w-full"
+            placeholder="Chercher par le sens du titre (ex. « les démos Blender »)"
+            @keydown.enter="search"
+            @keydown.esc="((query = ''), search())"
+          >
+            <template v-if="hidden.length" #trailing>
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                icon="i-lucide-x"
+                @click="((query = ''), search())"
+              >
+                {{ visible.length }} / {{ items.length }}
+              </UButton>
+            </template>
+          </UInput>
+
           <UScrollArea v-if="items.length" class="max-h-56 rounded-lg border border-default">
             <div
-              v-for="it in items"
+              v-for="it in visible"
               :key="it.index"
               class="flex cursor-pointer items-center gap-3 border-b border-default px-3 py-2 text-sm last:border-b-0 hover:bg-elevated/40"
               @click="picked[it.index] = !picked[it.index]"

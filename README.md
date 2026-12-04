@@ -58,6 +58,7 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - sous-titres `--write-subs --sub-langs … --convert-subs srt`, miniature optionnelle ;
 - plusieurs URLs à la fois (une par ligne), chaque téléchargement est un job indépendant, annulable ;
 - playlist : liste des vidéos (`--flat-playlist`), sélection à la carte (tout, rien, cases à cocher) ; chaque vidéo cochée devient **son propre job** (progression, annulation et reprise indépendantes) ;
+- recherche par le sens du titre dans une playlist : le modèle d'embeddings `potion-base-2M` (MIT) est embarqué dans le binaire (`src-tauri/src/semantic.rs`, ~7,9 Mo de fichiers, ~1,8 Mo en mémoire après quantification int8, téléchargé une fois au premier build) ; « asmr pour dormir » retrouve la vidéo ASMR d'une playlist anglophone ;
 - analyse bornée : `--playlist-items 1` sur la sonde (sans ça, une URL de chaîne sortait 39 Mo de JSON et bloquait) et coupure à 45 s avec message d'erreur visible ;
 - repli sur `~/Téléchargements` quand aucun dossier n'est choisi ;
 - SponsorBlock intégré (`--sponsorblock-mark` / `--sponsorblock-remove`), chapitres incrustés (`--embed-chapters`) ou découpés en fichiers (`--split-chapters`) ;
@@ -69,3 +70,4 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - Un job qui échoue sur un refus temporaire (HTTP 429, 5xx, réseau) est **remis en attente** et relancé après un délai réglable (5 min par défaut), `2` fois par défaut. Un échec définitif (vidéo indisponible, URL non supportée) reste en erreur avec un bouton *Réessayer*.
 - La classification « réessayable » est dans le moteur Rust (`engine::is_retryable`), pas dans l'UI.
 - Une notification système signale la fin d'un téléchargement (`tauri-plugin-notification`).
+- Le modèle d'embeddings ne sert **pas** à décider des reprises : mesuré sur 22 messages d'erreur réels, il ne sépare pas « 429 Too Many Requests » de « private video » (moins de 0,1 de marge, classement instable selon la formulation). Les règles déterministes restent seules juges.

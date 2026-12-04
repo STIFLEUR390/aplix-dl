@@ -1,4 +1,5 @@
 mod engine;
+mod semantic;
 
 use engine::{Diagnostic, JobEventPayload, Options, Playlist, Probe};
 use std::collections::HashMap;
@@ -23,6 +24,13 @@ fn probe(url: String) -> Result<Probe, String> {
 #[tauri::command(async)]
 fn playlist(url: String) -> Result<Playlist, String> {
     engine::playlist(&url).map_err(|e| format!("{e:#}"))
+}
+
+/// Filtre sémantique des titres d'une playlist (potion-base-2M embarqué).
+/// Retourne les indices des vidéos qui correspondent à la recherche.
+#[tauri::command(async)]
+fn filter_playlist(query: String, titles: Vec<String>) -> Vec<usize> {
+    semantic::filter_titles(&titles, &query, 0.8)
 }
 
 #[tauri::command]
@@ -78,7 +86,13 @@ pub fn run() {
     builder
         .manage(Jobs::default())
         .invoke_handler(tauri::generate_handler![
-            diagnose, probe, playlist, download, cancel, reveal
+            diagnose,
+            probe,
+            playlist,
+            filter_playlist,
+            download,
+            cancel,
+            reveal
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

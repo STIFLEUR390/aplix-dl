@@ -31,3 +31,6 @@ dist-ssr
 *.part
 auto-imports.d.ts
 components.d.ts
+
+# Modèle d'embeddings téléchargé au build (~8 Mo)
+/src-tauri/assets/

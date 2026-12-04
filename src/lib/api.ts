@@ -80,6 +80,9 @@ export interface Playlist {
 export const diagnose = () => invoke<Diagnostic>('diagnose')
 export const probe = (url: string) => invoke<Probe>('probe', { url })
 export const playlist = (url: string) => invoke<Playlist>('playlist', { url })
+/** Positions (index dans `titles`) des titres qui correspondent à la recherche. */
+export const filterPlaylist = (query: string, titles: string[]) =>
+  invoke<number[]>('filter_playlist', { query, titles })
 export const download = (url: string, opts: Options) => invoke<string>('download', { url, opts })
 export const cancel = (id: string) => invoke<void>('cancel', { id })
 export const reveal = (path: string) => invoke<void>('reveal', { path })
