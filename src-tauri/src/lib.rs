@@ -7,6 +7,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_sentry::Sentry;
+
+/// DSN du collecteur Rustrak (clé publique, sans secret).
+const SENTRY_DSN: &str = "https://4ec2f60eab9a460c877941231e6cd30b@rustrak-api.applix.fr/11";
 
 #[derive(Default)]
 struct Jobs(Mutex<HashMap<String, u32>>);
@@ -77,7 +81,27 @@ fn reveal(app: AppHandle, path: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Le plugin est à la fois une intégration Sentry (métadonnées tauri, contexte
+    // app/runtime/webview) et le plugin Tauri qui relaie les événements du webview.
+    let sentry_plugin = Sentry::new();
+    let options = sentry::ClientOptions::new()
+        .add_integration(sentry_plugin.clone())
+        .dsn(SENTRY_DSN)
+        .maybe_release(sentry::release_name!())
+        .environment(if cfg!(debug_assertions) {
+            "development"
+        } else {
+            "production"
+        })
+        .auto_session_tracking(true);
+    // Minidump : capture les crashes natifs via un processus rapporteur séparé.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    let options =
+        options.add_integration(sentry::integrations::minidump::MinidumpIntegration::new());
+    let _guard = sentry::init(options);
+
     let builder = tauri::Builder::default()
+        .plugin(sentry_plugin)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init());

@@ -64,6 +64,20 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - SponsorBlock intégré (`--sponsorblock-mark` / `--sponsorblock-remove`), chapitres incrustés (`--embed-chapters`) ou découpés en fichiers (`--split-chapters`) ;
 - reprises côté yt-dlp : `--retries 10 --fragment-retries 10 --extractor-retries 3 --retry-sleep linear=5:60`, plus `--sleep-requests 2` en mode prudent.
 
+## Suivi d'erreurs
+
+`tauri-plugin-sentry` est branché sur un collecteur Rustrak auto-hébergé
+(`https://rustrak-api.applix.fr`), avec le DSN dans `src-tauri/src/lib.rs`.
+Les événements sont automatiquement transformés en issues GitHub côté collecteur.
+
+- Les erreurs du webview passent par le backend Rust : elles portent le contexte
+  app/runtime/webview et les breadcrumbs des deux côtés (`event.process` vaut
+  `rust`, `webview` ou `rust` + panic/minidump).
+- Les panics Rust et les crashes natifs (minidump, processus rapporteur séparé)
+  sont capturés aussi.
+- L'environnement est tagué `development` ou `production` selon le build, pour
+  trier le bruit de développement dans le collecteur.
+
 ## File d'attente
 
 - N téléchargements simultanés (1 à 6, réglable) ; les autres attendent un créneau.

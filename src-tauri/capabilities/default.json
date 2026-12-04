@@ -10,6 +10,7 @@
     "opener:default",
     "dialog:default",
     "notification:default",
+    "sentry:default",
     "mcp-bridge:default"
   ]
 }
