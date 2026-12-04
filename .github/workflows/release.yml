@@ -40,7 +40,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          uploadUpdaterJson: true
           tagName: v__VERSION__
           releaseName: 'Aplix Downloader v__VERSION__'
           releaseBody: |
@@ -54,3 +53,29 @@ jobs:
             Prérequis : `yt-dlp` et `ffmpeg` dans le `PATH` (`uv tool install yt-dlp`).
           releaseDraft: false
           prerelease: false
+
+      # tauri-action publie un latest.json dont les URLs pointent sur
+      # api.github.com/.../releases/assets/<id> : sans l'en-tête
+      # `Accept: application/octet-stream`, cette adresse renvoie du JSON, donc
+      # l'updater télécharge 1,8 Ko au lieu du paquet. On réécrit le fichier avec
+      # les URLs de téléchargement publiques (le dépôt est public).
+      - name: latest.json (URLs publiques)
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          TAG="v$VERSION"
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          APPIMAGE=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -1)
+          NAME=$(basename "$APPIMAGE")
+          test -f "$APPIMAGE.sig"
+          jq -n \
+            --arg v "$VERSION" \
+            --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat "$APPIMAGE.sig")" \
+            --arg url "$BASE/$NAME" \
+            '{version:$v, notes:"Nouveautés : voir la page de la release.", pub_date:$d,
+              platforms:{"linux-x86_64":{signature:$sig, url:$url}}}' > latest.json
+          gh release upload "$TAG" latest.json --clobber
