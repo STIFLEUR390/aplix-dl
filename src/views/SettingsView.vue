@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { getVersion } from '@tauri-apps/api/app'
+import { check } from '@tauri-apps/plugin-updater'
+import { relaunch } from '@tauri-apps/plugin-process'
+import { useToast } from '@nuxt/ui/composables'
 import { reveal, type Diagnostic } from '../lib/api'
 import { settings } from '../lib/settings'
 
@@ -8,6 +12,49 @@ const props = defineProps<{ diag: Diagnostic | null }>()
 const emit = defineEmits<{ refresh: [] }>()
 
 const checking = ref(false)
+const toast = useToast()
+
+const version = ref('')
+const update = ref<{ version: string; body: string | null } | null>(null)
+const lookingForUpdate = ref(false)
+const installing = ref(false)
+const progress = ref(0)
+
+onMounted(async () => {
+  version.value = await getVersion()
+})
+
+async function checkUpdate() {
+  lookingForUpdate.value = true
+  try {
+    const found = await check()
+    update.value = found ? { version: found.version, body: found.body ?? null } : null
+    if (!found) toast.add({ title: 'À jour', description: `Version ${version.value}`, color: 'success' })
+  } catch (e) {
+    toast.add({ title: 'Vérification impossible', description: String(e), color: 'error' })
+  }
+  lookingForUpdate.value = false
+}
+
+async function installUpdate() {
+  installing.value = true
+  progress.value = 0
+  try {
+    const found = await check()
+    if (!found) return
+    let total = 0
+    let done = 0
+    await found.downloadAndInstall((event) => {
+      if (event.event === 'Started') total = event.data.contentLength ?? 0
+      if (event.event === 'Progress') done += event.data.chunkLength
+      if (total) progress.value = Math.round((done / total) * 100)
+    })
+    await relaunch()
+  } catch (e) {
+    toast.add({ title: 'Installation impossible', description: String(e), color: 'error' })
+  }
+  installing.value = false
+}
 
 const outDir = computed({ get: () => settings.outDir, set: (v) => (settings.outDir = String(v)) })
 const cookies = computed({ get: () => settings.cookies, set: (v) => (settings.cookies = String(v)) })
@@ -175,6 +222,46 @@ function recheck() {
         icon="i-lucide-triangle-alert"
         :description="props.diag.hint"
       />
+    </UCard>
+
+    <UCard>
+      <template #header>
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-medium">Application</h2>
+          <UButton
+            size="xs"
+            variant="soft"
+            icon="i-lucide-cloud-download"
+            :loading="lookingForUpdate"
+            @click="checkUpdate"
+          >
+            Vérifier les mises à jour
+          </UButton>
+        </div>
+      </template>
+
+      <div class="space-y-3 text-sm">
+        <div class="flex items-center gap-2">
+          <dt class="w-24 text-muted">version</dt>
+          <dd class="min-w-0 flex-1 truncate">{{ version || '…' }}</dd>
+        </div>
+
+        <UAlert
+          v-if="update"
+          color="info"
+          variant="subtle"
+          icon="i-lucide-arrow-down-circle"
+          :title="`Version ${update.version} disponible`"
+          :description="update.body ?? undefined"
+        />
+
+        <div v-if="update" class="flex items-center gap-2">
+          <UButton size="sm" :loading="installing" icon="i-lucide-download" @click="installUpdate">
+            Installer et redémarrer
+          </UButton>
+          <UProgress v-if="installing" v-model="progress" size="sm" class="flex-1" />
+        </div>
+      </div>
     </UCard>
   </div>
 </template>

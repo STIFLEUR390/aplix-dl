@@ -11,11 +11,16 @@
   },
   "dependencies": {
     "@nuxt/ui": "^4.0.0",
+    "@sentry/vue": "^11.23.0",
     "@tauri-apps/api": "2.12.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "2.8.4",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "tailwindcss": "^4.0.0",
+    "tauri-plugin-sentry-api": "^0.9.0",
     "vue": "^3.5.13"
   },
   "devDependencies": {

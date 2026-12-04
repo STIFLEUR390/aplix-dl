@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import { cancel, download, filterPlaylist, formatDuration, onJob, playlist, probe, reveal, type JobEvent, type Options, type Probe } from '../lib/api'
 import { useToast } from '@nuxt/ui/composables'
@@ -243,6 +244,16 @@ async function search() {
     hidden.value = items.value.filter((_, pos) => !keep.includes(pos)).map((i) => i.index)
   } catch (e) {
     toast.add({ title: 'Recherche impossible', description: String(e), color: 'error' })
+  }
+}
+
+/** Copie le chemin du fichier terminé (ou l'URL si le chemin manque). */
+async function copyPath(job: Job) {
+  try {
+    await writeText(job.path || job.url)
+    toast.add({ title: 'Copié', description: job.path || job.url, color: 'success' })
+  } catch (e) {
+    toast.add({ title: 'Copie impossible', description: String(e), color: 'error' })
   }
 }
 
@@ -537,6 +548,9 @@ function submitOnCtrlEnter(e: KeyboardEvent) {
             </UTooltip>
             <UTooltip v-if="job.status === 'error'" text="Réessayer">
               <UButton icon="i-lucide-rotate-ccw" size="xs" color="neutral" variant="ghost" @click="retry(job.cid)" />
+            </UTooltip>
+            <UTooltip v-if="job.status === 'done'" text="Copier le chemin">
+              <UButton icon="i-lucide-copy" size="xs" color="neutral" variant="ghost" @click="copyPath(job)" />
             </UTooltip>
             <UTooltip v-if="job.status === 'done'" text="Ouvrir le dossier">
               <UButton

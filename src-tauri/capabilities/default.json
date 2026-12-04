@@ -11,6 +11,9 @@
     "dialog:default",
     "notification:default",
     "sentry:default",
+    "clipboard-manager:allow-write-text",
+    "process:default",
+    "updater:default",
     "mcp-bridge:default"
   ]
 }

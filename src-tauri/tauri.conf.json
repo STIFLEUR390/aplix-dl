@@ -36,7 +36,16 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
-    "shortDescription": "Aplix Downloader \u2014 t\u00e9l\u00e9chargeur de vid\u00e9os",
-    "longDescription": "T\u00e9l\u00e9charge une vid\u00e9o, une playlist ou une liste de liens \u00e0 la qualit\u00e9 choisie, en fran\u00e7ais par d\u00e9faut (sous-titres et piste audio)."
+    "shortDescription": "Aplix Downloader — téléchargeur de vidéos",
+    "longDescription": "Télécharge une vidéo, une playlist ou une liste de liens à la qualité choisie, en français par défaut (sous-titres et piste audio).",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRENzY1QUZFN0NCOTFCRkMKUldUOEc3bDgvbHAyVFFyWk9hQlEwM1JVdnp5WC9mSHVmVlZpV3loL0U3TUgrcGtUcExzSmVNZlgK",
+      "endpoints": [
+        "https://github.com/STIFLEUR390/aplix-dl/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

@@ -40,6 +40,10 @@ bun run tauri dev
 bun run tauri build      # paquets deb / AppImage dans src-tauri/target/release/bundle
 ```
 
+Le build de release signe les artefacts de mise à jour : il faut
+`TAURI_SIGNING_PRIVATE_KEY` (contenu de `~/.tauri/aplix-dl.key`, ou son chemin)
+dans l'environnement, sinon `createUpdaterArtifacts` échoue.
+
 ## Tests
 
 ```bash
@@ -64,6 +68,20 @@ Le plugin `tauri-plugin-mcp-bridge` est enregistré sous `#[cfg(debug_assertions
 - SponsorBlock intégré (`--sponsorblock-mark` / `--sponsorblock-remove`), chapitres incrustés (`--embed-chapters`) ou découpés en fichiers (`--split-chapters`) ;
 - reprises côté yt-dlp : `--retries 10 --fragment-retries 10 --extractor-retries 3 --retry-sleep linear=5:60`, plus `--sleep-requests 2` en mode prudent.
 
+## Mises à jour
+
+L'app vérifie elle-même les nouvelles versions (Réglages → Application) via
+`tauri-plugin-updater` :
+
+- endpoint : `https://github.com/STIFLEUR390/aplix-dl/releases/latest/download/latest.json`,
+- clé publique dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`), la
+  privée reste hors du dépôt (`~/.tauri/aplix-dl.key`, secret CI
+  `TAURI_SIGNING_PRIVATE_KEY`),
+- les `.sig` et le `latest.json` sont produits par `tauri-action` (`uploadUpdaterJson: true`).
+
+Un binaire dont la clé publique ne correspond plus n'accepte aucune mise à jour :
+conserver la clé privée, sinon il faut réinstaller à la main.
+
 ## Suivi d'erreurs
 
 `tauri-plugin-sentry` est branché sur un collecteur Rustrak auto-hébergé
@@ -77,6 +95,12 @@ Les événements sont automatiquement transformés en issues GitHub côté colle
   sont capturés aussi.
 - L'environnement est tagué `development` ou `production` selon le build, pour
   trier le bruit de développement dans le collecteur.
+- Côté webview, `@sentry/vue` (`src/lib/sentry.ts`) apporte la capture des erreurs
+  de rendu Vue et de son router. L'injection automatique du plugin Tauri est
+  désactivée (`JavaScriptOptions::no_injection`) : une seule init JS, mais qui
+  réutilise le transport du plugin, donc les événements passent toujours par Rust.
+  Session Replay et le widget de retour sont volontairement désactivés (l'app
+  affiche des URLs et des chemins locaux).
 
 ## File d'attente
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_sentry::Sentry;
+use tauri_plugin_sentry::{JavaScriptOptions, Options as SentryOptions, Sentry};
 
 /// DSN du collecteur Rustrak (clé publique, sans secret).
 const SENTRY_DSN: &str = "https://4ec2f60eab9a460c877941231e6cd30b@rustrak-api.applix.fr/11";
@@ -83,7 +83,12 @@ fn reveal(app: AppHandle, path: String) -> Result<(), String> {
 pub fn run() {
     // Le plugin est à la fois une intégration Sentry (métadonnées tauri, contexte
     // app/runtime/webview) et le plugin Tauri qui relaie les événements du webview.
-    let sentry_plugin = Sentry::new();
+    // Injection JS désactivée : le front initialise `@sentry/vue` lui-même
+    // (src/lib/sentry.ts) mais garde le transport du plugin, qui passe par Rust.
+    let sentry_plugin = Sentry::with_options(SentryOptions {
+        javascript: JavaScriptOptions::no_injection(),
+        ..Default::default()
+    });
     let options = sentry::ClientOptions::new()
         .add_integration(sentry_plugin.clone())
         .dsn(SENTRY_DSN)
@@ -104,7 +109,10 @@ pub fn run() {
         .plugin(sentry_plugin)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(debug_assertions)]
     let builder = builder.plugin(tauri_plugin_mcp_bridge::init());
     builder
